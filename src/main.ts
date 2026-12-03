@@ -1,0 +1,36 @@
+import { Game } from './core/game';
+declare const __PHASE__: number;
+import { Physics } from './physics/physics';
+import { WorldSystem } from './world/world';
+import { TimecycleSystem } from './render/timecycle';
+import { VehicleSystem } from './systems/vehicles/vehicles';
+import { PlayerSystem } from './systems/player/player';
+import { TrafficSystem } from './systems/traffic/traffic';
+import { PedSystem } from './systems/peds/peds';
+import { CityLifeSystem } from './systems/world/citylife';
+import { OutskirtsSystem } from './world/outskirts';
+import { CombatSystem } from './systems/combat/combat';
+import { WantedSystem } from './systems/police/wanted';
+import { HudSystem } from './ui/hud';
+import { MapSystem } from './ui/map';
+import { JobsSystem } from './systems/jobs/jobs';
+import { SafehouseSystem } from './systems/safehouse/safehouse';
+import { AudioSystem } from './systems/audio/audio';
+import { PhotoSystem } from './systems/photo/photo';
+import { TickerSystem } from './ui/ticker';
+import { POLISH_TESTS } from './systems/photo/autotests';
+import { CameraSystem } from './systems/camera/camera';
+import { BenchSystem } from './systems/bench/bench';
+import { DRIVE_TESTS } from './systems/vehicles/autotests';
+import { AUTOTESTS } from './core/autotests';
+import { CITY_TESTS } from './systems/world/autotests';
+import { COMBAT_TESTS } from './systems/combat/autotests';
+import { PROGRESSION_TESTS } from './systems/jobs/autotests';
+Object.assign(AUTOTESTS, DRIVE_TESTS, CITY_TESTS, COMBAT_TESTS, ...(__PHASE__ >= 5 ? [PROGRESSION_TESTS] : []), ...(__PHASE__ >= 6 ? [POLISH_TESTS] : []));
+
+const game = new Game([new Physics(), new WorldSystem(), new TimecycleSystem(), new VehicleSystem(), new TrafficSystem(), new PedSystem(), new PlayerSystem(), new CityLifeSystem(), new OutskirtsSystem(), new CameraSystem(), new CombatSystem(), new WantedSystem(), ...(__PHASE__ >= 5 ? [new JobsSystem(), new SafehouseSystem(), new MapSystem()] : []), new HudSystem(), ...(__PHASE__ >= 6 ? [new TickerSystem(), new AudioSystem(), new PhotoSystem()] : []), new BenchSystem()]);
+game.boot().catch(e => {
+  (window as any).__bootFailed = String(e?.message || e);
+  console.error('[core] boot failed', e);
+  const el = document.getElementById('ui'); if (el) el.innerHTML = '<div class="screen"><div class="panel"><h2>Could not start</h2><p>' + String(e?.message || e) + '</p><p>Try Chrome or Edge, or set the renderer to WebGL in settings.</p></div></div>';
+});
