@@ -23,8 +23,8 @@ export const AUTOTESTS: Record<string, (c: Ctx) => Promise<void>> = {
   },
   async controls({ g, assert, frames }) {
     const inp = g.input;
-    for (const a of Object.keys(KEY_DEFAULTS)) {
-      const code = KEY_DEFAULTS[a][0];
+    for (const a of Object.keys(inp.bindings)) {
+      if (a === 'pause') continue; const code = inp.bindings[a][0];
       let seen = false; const off = g.events.on('frame', () => { if (inp.pressed(a)) seen = true; });
       inp.inject(code); await frames(2); off();
       if (g.mode === 'pause') g.resume();

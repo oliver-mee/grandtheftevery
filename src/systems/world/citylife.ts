@@ -105,7 +105,7 @@ export class CityLifeSystem implements System {
     // parked cars become real when the player walks up
     this.swapT -= dt; if (this.swapT <= 0 && pl?.state === 'foot') { this.swapT = 0.25; for (const id in this.parkedMeshes) for (const p of this.parkedMeshes[id].list) if (!p.taken && Math.abs(p.x - pl.cur.x) < 7 && Math.abs(p.z - pl.cur.z) < 7) this.takeParked(p); }
     // vehicles knock over props
-    for (const v of this.vs.list) { const sp = Math.abs(v.speed); if (sp < 5) continue; for (const p of this.w.propsNear(v.curPos.x, v.curPos.z, 2.3)) { this.breakProp(p, v.forward(), sp); v.body.setLinvel({ x: v.body.linvel().x * 0.93, y: v.body.linvel().y, z: v.body.linvel().z * 0.93 }, true); v.health = Math.max(0, v.health - (p.kind === 'lamp' ? 12 : 6)); } }
+    for (const v of this.vs.list) { const sp = Math.abs(v.speed); if (sp < 5) continue; const f = v.forward(), hw = v.model.profile.width / 2 + 0.25, hl = v.model.profile.length / 2 + 0.25; for (const p of this.w.propsNear(v.curPos.x, v.curPos.z, 2.6)) { const dx = p.x - v.curPos.x, dz = p.z - v.curPos.z; const along = dx * f.x + dz * f.z, side = Math.abs(dx * f.z - dz * f.x); if (Math.abs(along) > hl || side > hw) continue; /* only props the car body actually reaches */ this.breakProp(p, f, sp); v.body.setLinvel({ x: v.body.linvel().x * 0.93, y: v.body.linvel().y, z: v.body.linvel().z * 0.93 }, true); v.health = Math.max(0, v.health - (p.kind === 'lamp' ? 12 : 6)); } }
     // smoke / fire / explosion
     for (const v of this.vs.list) { if (v.exploded) continue; if (v.health <= DAMAGE.fireBelow) { v.fireT += 0; if (v.fireT > DAMAGE.explodeAfterFire) this.explode(v); } }
     // drowning (on foot in deep water) and sinking cars

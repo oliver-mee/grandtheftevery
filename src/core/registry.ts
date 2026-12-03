@@ -9,6 +9,8 @@ export interface System {
   physicsStep?(dt: number): void;
   /** runs after the physics step (read back transforms, contacts) */
   postPhysics?(dt: number): void;
+  /** after every fixedUpdate, right before the physics step (sees velocities set by any system or test) */
+  prePhysics?(dt: number): void;
   dispose?(): void;
   save?(): any;
   load?(data: any): void;
@@ -43,17 +45,20 @@ export class Registry {
     console.warn('[system:' + s.id + '] disabled after error in ' + phase + ': ' + message);
     this.game.events.emit('systemFailed', { id: s.id, phase, message });
   }
-  async initAll(filter?: Set<string>) {
+  /** Boot systems in dependency order. `run` wraps each init (progress, timing, watchdog); default just awaits it. */
+  async initAll(filter?: Set<string>, run?: (s: System, init: () => Promise<void>) => Promise<void>) {
     const ordered = this.order(filter);
     // systems not in the subset are disabled
     for (const s of this.systems) if (!ordered.includes(s)) this.disabled.add(s.id);
     for (const s of ordered) {
       if (s.deps?.some(d => this.disabled.has(d))) { this.disabled.add(s.id); continue; }
-      try { await s.init?.(this.game); } catch (e) { this.fail(s, 'init', e); }
+      const init = async () => { try { await s.init?.(this.game); } catch (e) { this.fail(s, 'init', e); } };
+      if (run) await run(s, init); else await init();
     }
   }
   fixedUpdate(dt: number) {
     for (const s of this.systems) if (s.fixedUpdate && !this.disabled.has(s.id)) { try { s.fixedUpdate(dt); } catch (e) { this.fail(s, 'fixedUpdate', e); } }
+    for (const s of this.systems) if (s.prePhysics && !this.disabled.has(s.id)) { try { s.prePhysics(dt); } catch (e) { this.fail(s, 'prePhysics', e); } }
     for (const s of this.systems) if (s.physicsStep && !this.disabled.has(s.id)) { try { s.physicsStep(dt); } catch (e) { this.fail(s, 'physicsStep', e); } }
     for (const s of this.systems) if (s.postPhysics && !this.disabled.has(s.id)) { try { s.postPhysics(dt); } catch (e) { this.fail(s, 'postPhysics', e); } }
   }

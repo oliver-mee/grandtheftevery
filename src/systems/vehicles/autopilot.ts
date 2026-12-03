@@ -11,6 +11,9 @@ export class Autopilot {
     // overtaking: steer into the left lane while passing a blocked car
     if (this.overtakeT > 0) { this.overtakeT -= 1 / 60; const prev = this.pts[this.i - 1] || tgt; const ux = tgt[0] - prev[0], uz = tgt[1] - prev[1], L = Math.hypot(ux, uz) || 1; tgt = [tgt[0] + uz / L * 3.6, tgt[1] - ux / L * 3.6]; }
     if (Math.hypot(tgt[0] - p.x, tgt[1] - p.z) < 9) { this.i++; if (this.i >= this.pts.length) { this.done = true; return; } tgt = this.pts[this.i]; }
+    // knocked off the road (traffic, a spin): rejoin the route 10 m ahead of the nearest point instead of cutting
+    // straight across a block towards the next corner
+    { const prev = this.pts[this.i - 1]; if (prev && this.overtakeT <= 0) { const sx = tgt[0] - prev[0], sz = tgt[1] - prev[1], L2 = sx * sx + sz * sz || 1; const u = Math.max(0, Math.min(1, ((p.x - prev[0]) * sx + (p.z - prev[1]) * sz) / L2)); const qx = prev[0] + sx * u, qz = prev[1] + sz * u; if (Math.hypot(p.x - qx, p.z - qz) > 5) { const L = Math.sqrt(L2); const k = u <= 0.001 ? 0 : Math.min(1, u + 10 / L); tgt = [prev[0] + sx * k, prev[1] + sz * k]; /* behind the segment start: go back to that corner first */ } } }
     const f = v.forward(); const yaw = Math.atan2(f.x, f.z); const want = Math.atan2(tgt[0] - p.x, tgt[1] - p.z);
     let d = want - yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
     // slow for the upcoming corner
