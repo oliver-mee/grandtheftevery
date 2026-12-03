@@ -1,0 +1,26 @@
+# deps
+node_modules/
+
+# build output (published separately, never committed)
+dist/
+assets/dist/wasm/
+
+# rust
+crates/*/target/
+
+# test + tool output
+test-results/
+playwright-report/
+shots/
+*.log
+.vitest/
+coverage/
+
+# env / OS / editor
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
