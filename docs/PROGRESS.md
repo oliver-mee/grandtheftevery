@@ -1,5 +1,7 @@
 # Progress (per system: works / known bugs / how to test)
 
+This repository is the source of record from v0.5.0 on.
+
 ## Phase 1: foundations
 | System | Works | Known bugs | How to test |
 |---|---|---|---|
