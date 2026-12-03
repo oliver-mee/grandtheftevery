@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Test & build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip until the game code lands
+        if: hashFiles('package.json') == ''
+        run: echo "No package.json yet, nothing to test."
+      - uses: actions/setup-node@v4
+        if: hashFiles('package.json') != ''
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install
+        if: hashFiles('package.json') != ''
+        run: npm ci
+      - name: Unit tests
+        if: hashFiles('package.json') != ''
+        run: npm test
+      - name: Build
+        if: hashFiles('package.json') != ''
+        run: npm run build
+      - name: Upload build
+        if: hashFiles('package.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 7
+
+  sim:
+    name: Rust sim
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip until the sim crate lands
+        if: hashFiles('crates/gte-sim/Cargo.toml') == ''
+        run: echo "No crates/gte-sim yet."
+      - uses: dtolnay/rust-toolchain@stable
+        if: hashFiles('crates/gte-sim/Cargo.toml') != ''
+        with:
+          targets: wasm32-unknown-unknown
+      - name: cargo test
+        if: hashFiles('crates/gte-sim/Cargo.toml') != ''
+        working-directory: crates/gte-sim
+        run: cargo test --release
+      - name: Check WASM build
+        if: hashFiles('crates/gte-sim/Cargo.toml') != ''
+        working-directory: crates/gte-sim
+        run: cargo build --release --target wasm32-unknown-unknown
