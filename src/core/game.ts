@@ -4,7 +4,7 @@ import { EventBus } from './events';
 import { Registry, System } from './registry';
 import { Loop, FIXED_DT } from './loop';
 import { Input } from './input';
-import { loadSettings, saveSettings, Settings } from './settings';
+import { loadSettings, saveSettings, Settings, migrateSettings } from './settings';
 import { GameState, newState } from './state';
 import { hasLocal, loadLocal, writeLocal, exportFile, pickFile, SaveFile } from './save';
 import { store } from './storage';
@@ -14,6 +14,12 @@ import { WORLD_SEED } from '../data/city';
 import { UI } from '../ui/ui';
 import { Debug } from './debug';
 import { t } from '../data/text';
+import { BootTracker, BootStep, guard, WATCHDOG, etaText } from './boot';
+import { installDevHooks, hookDevice, PerfLog, dwarn } from './devlog';
+
+const nextPaint = () => new Promise<void>(r => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 40); });
+export const BOOT_LABELS: Record<string, string> = { renderer: 'Starting the graphics', physics: 'Physics', world: 'Building Everglade Bay', sky: 'Sky and weather', vehicles: 'Cars', traffic: 'Traffic', peds: 'Pedestrians', player: 'Player', citylife: 'Street life', outskirts: 'Outskirts', camera: 'Camera', combat: 'Weapons', wanted: 'Police', jobs: 'Jobs', safehouse: 'Safehouse', map: 'Map', hud: 'HUD', tutorial: 'Tutorial', ticker: 'News ticker', audio: 'Audio', photo: 'Photo mode', bench: 'Benchmark', pipeline: 'Post-processing', shaders: 'Compiling shaders' };
+const BOOT_EST: Record<string, number> = { physics: 150, world: 900, sky: 40, vehicles: 20, traffic: 250, peds: 350, player: 120, citylife: 120, outskirts: 40, camera: 10, combat: 30, wanted: 30, jobs: 30, safehouse: 120, map: 20, hud: 20, tutorial: 10, ticker: 20, audio: 120, photo: 10, bench: 5 };
 
 declare const __VERSION__: string;
 declare const __NOTES__: string[];
@@ -44,26 +50,46 @@ export class Game {
 
   constructor(public systems: System[]) {}
 
+  boot_: BootTracker | null = null; perf!: PerfLog;
+  private bootTimer: any = 0; private bootStuckStep: string | null = null;
+
   async boot() {
+    installDevHooks(this);
     this.ui = new UI(this);
     this.debug = new Debug(this);
+    this.perf = new PerfLog(this);
     this.ui.showTitle(hasLocal());
-    this.ui.progress(0.05, t('loading') + ' renderer');
+    const profileKey = 'bootProfile';
+    const sysSteps: BootStep[] = this.systems.map(s => ({ id: s.id, label: BOOT_LABELS[s.id] || s.id, est: BOOT_EST[s.id] ?? 60 }));
+    const steps: BootStep[] = [{ id: 'renderer', label: 'Starting the graphics', est: 700 }, ...sysSteps, { id: 'pipeline', label: 'Post-processing', est: 150 }, { id: 'shaders', label: 'Compiling shaders', est: 2500 }];
+    const bt = this.boot_ = new BootTracker(steps, undefined, store.getJSON<Record<string, number>>(profileKey, {}));
+    this.bootTimer = setInterval(() => this.bootTick(), 250);
+    const fb = this.params.get('fallback');
+    console.log('[boot] Grand Theft Every v' + this.version + ' · ' + steps.length + ' steps · ' + navigator.userAgent.replace(/^Mozilla\/5\.0 /, ''));
+    if (fb) console.log('[boot] restarted on WebGL after WebGPU got stuck at "' + fb + '"');
     this.input.attach();
-    this.input.applyOverrides(this.settings.bindings);
     this.render = new RenderManager(this, document.body);
     const forcedPreset = this.params.get('preset');
     this.render.presetKey = forcedPreset && PRESETS[forcedPreset] ? forcedPreset : this.settings.preset !== 'auto' ? this.settings.preset : (this.settings.autoPicked || 'medium');
-    await this.render.create();
-    this.ui.progress(0.25, t('loading') + ' physics');
+    await this.step('renderer', () => this.render.create());
+    hookDevice(this);
+    this.events.on('rendererChanged', () => hookDevice(this));
+    console.log('[boot] renderer ' + this.render.backend + ' · adapter ' + this.render.adapterInfo + ' · preset ' + this.render.presetKey + (this.settings.preset === 'auto' ? ' (auto)' : ''));
     for (const s of this.systems) this.registry.register(s);
     const subset = this.params.get('systems');
     const filter = subset ? new Set(subset.split(',').map(x => x.trim()).filter(Boolean)) : undefined;
-    this.ui.progress(0.35, t('loading') + ' ' + t('city'));
-    await this.registry.initAll(filter);
-    this.ui.progress(0.85, t('loading') + ' shaders');
-    this.render.buildPipeline();
-    try { await (this.render.renderer as any).compileAsync?.(this.scene, this.camera); } catch (e) { console.warn('[render] precompile skipped', e); }
+    await this.registry.initAll(filter, (s, init) => this.step(s.id, init));
+    for (const s of this.systems) if (!bt.done.some(r => r.id === s.id)) { bt.start(s.id); bt.end(s.id); }
+    await this.step('pipeline', () => this.render.buildPipeline());
+    // Shader precompile never blocks boot: on a real GPU, pipeline creation can stall for a long time (Oliver's
+    // v0.5.0 Mac hang). It is raced against a short watchdog; anything left compiles on demand while playing.
+    await this.step('shaders', async () => {
+      const r: any = this.render.renderer; if (!r.compileAsync) return;
+      const res = await guard(r.compileAsync(this.scene, this.camera).catch((e: any) => dwarn('shader', 'precompile failed: ' + (e?.message || e))), this.params.has('bootwatchdog') ? +this.params.get('bootwatchdog')! : WATCHDOG.shaders, () => {});
+      if (res === 'stuck') dwarn('shader', 'precompile still running after ' + (WATCHDOG.shaders / 1000) + ' s on ' + this.render.backend + ', continuing; remaining pipelines compile on demand');
+    }, true);
+    clearInterval(this.bootTimer);
+    store.setJSON(profileKey, bt.profile());
     this.loop = new Loop(dt => this.fixedUpdate(dt), (dt, a) => this.frame(dt, a));
     this.loop.start();
     this.mode = 'title';
@@ -71,32 +97,86 @@ export class Game {
     this.ui.titleReady();
     this.titleShownMs = performance.now() - this.bootStart;
     this.ready = true;
-    this.events.on('settingsChanged', () => {});
-    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.mode === 'play' && !this.ui.open && !this.debug.testing) this.pause(); });
+    document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.mode === 'play' && !this.ui.open && !this.debug.testing) { this.lockPauseAt = performance.now(); this.pause(); } });
     this.checkWhatsNew();
     this.versionPoll();
     if (this.settings.preset === 'auto' && !this.settings.autoPicked && !forcedPreset && !this.params.has('autotest') && !this.params.has('bench')) this.autoBenchmark();
+    const res = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+    const bytes = res.reduce((a, r) => a + (r.encodedBodySize || r.transferSize || 0), 0);
+    console.log('[boot] ready in ' + (this.titleShownMs / 1000).toFixed(1) + ' s on ' + this.render.backend + ' · ' + res.length + ' files, ' + (bytes / 1048576).toFixed(1) + ' MB · slowest: ' + [...bt.done].sort((a, b) => b.ms - a.ms).slice(0, 3).map(r => r.id + ' ' + Math.round(r.ms) + ' ms').join(', '));
     console.log('[core] ready in ' + Math.round(this.titleShownMs) + ' ms on ' + this.render.backend);
+    if (fb) this.toast('WebGPU got stuck loading (' + (BOOT_LABELS[fb] || fb) + '), so the game is running on WebGL. You can switch back in Settings > Graphics.', 9000);
     await this.debug.afterBoot();
   }
-
+  lockPauseAt = 0;
+  /** One boot step: progress + [boot] logs + watchdog. A stuck step is named on screen; on WebGPU the game restarts on WebGL. */
+  private async step(id: string, fn: () => any, soft = false) {
+    const bt = this.boot_!; const s = bt.start(id); const i = bt.index(id) + 1, n = bt.steps.length;
+    console.log('[boot] ' + id + ' start (' + i + '/' + n + ', ' + Math.round(bt.progress() * 100) + '%)');
+    this.bootTick();
+    await nextPaint();
+    // debug hook for the watchdog autotest: ?bootstall=<step> never finishes that step
+    const stall = this.params.get('bootstall') === id && !this.params.has('fallback');
+    const work = stall ? new Promise(() => {}) : Promise.resolve().then(fn);
+    let warned = false; const warnT = setInterval(() => { if (!warned && bt.stepElapsed() > WATCHDOG.warnAt) { warned = true; dwarn('boot', 'slow step ' + id + ': ' + (bt.stepElapsed() / 1000).toFixed(1) + ' s so far on ' + (this.render?.backend || '?')); } }, 500);
+    const limit = this.params.has('bootwatchdog') ? +this.params.get('bootwatchdog')! : (WATCHDOG as any)[id] ?? WATCHDOG.default;
+    const res = soft ? (await work, 'ok') : await guard(work, limit, () => this.bootStuck(s.id, s.label));
+    clearInterval(warnT);
+    if (res === 'stuck') { await work; this.bootUnstuck(id); } // still finishing: carry on if it ever completes (unless we restarted)
+    const ms = bt.end(id);
+    console.log('[boot] ' + id + ' done in ' + Math.round(ms) + ' ms (' + Math.round(bt.progress() * 100) + '%)');
+    if (ms > WATCHDOG.warnAt) dwarn('boot', 'slow step ' + id + ' took ' + (ms / 1000).toFixed(1) + ' s');
+  }
+  private bootTick() { const bt = this.boot_; if (!bt || this.ready || this.bootStuckStep) return; const c = bt.current(); this.ui.progress(bt.progress(), c ? c.label : t('loading')); this.ui.bootInfo(etaText(bt.elapsed() / 1000, bt.eta())); }
+  private cancelStuck: (() => void) | null = null;
+  private bootUnstuck(id: string) { console.log('[boot] step ' + id + ' finished late, continuing'); this.bootStuckStep = null; this.cancelStuck?.(); this.cancelStuck = null; this.bootTimer = setInterval(() => this.bootTick(), 250); }
+  private bootStuck(id: string, label: string) {
+    this.bootStuckStep = id; clearInterval(this.bootTimer);
+    const backend = this.render?.backend || 'webgl'; const secs = ((this.boot_?.stepElapsed() || 0) / 1000).toFixed(1);
+    console.warn('[boot] STUCK at step "' + id + '" (' + label + ') after ' + secs + ' s on ' + backend + (backend === 'webgpu' ? ', restarting on WebGL' : ''));
+    const url = new URL(location.href); url.searchParams.set('renderer', 'webgl'); url.searchParams.set('fallback', id);
+    const retry = () => { if (backend === 'webgpu') store.setJSON('gpuStuck', { step: id, version: this.version, at: Date.now() }); location.replace(url.toString()); };
+    this.cancelStuck = this.ui.bootStuck(label, backend, retry, backend === 'webgpu' && !this.params.has('nofallback') ? 4 : 0);
+  }
   fixedUpdate(dt: number) {
-    if (this.mode === 'play') { this.registry.fixedUpdate(dt); this.state.playTime += dt; }
-    else if (this.mode === 'title') { const p = this.registry.get('physics'); }
+    if (this.mode !== 'play') return;
+    const t0 = performance.now(); this.input.inFixed = true;
+    try { this.registry.fixedUpdate(dt); } finally { this.input.inFixed = false; this.input.endFixedStep(); }
+    this.state.playTime += dt; this.perf.parts.sim += performance.now() - t0;
   }
   frame(dt: number, alpha: number) {
+    const p = this.perf.parts; const simMs = p.sim; p.sim = 0; p.update = 0; p.render = 0; void simMs;
     this.input.poll();
-    if (this.input.pressed('pause') && this.ready) {
-      if (this.pauseGuards.some(f => f())) { /* a guard (job brief, map overlay) consumed Esc */ }
-      else if (this.mode === 'play') this.pause();
-      else if (this.mode === 'pause') { if (this.ui.stack.length > 1) this.ui.pop(); else this.resume(); }
+    // gamepad: Start toggles pause; in menus B goes back one level, A activates, D-pad / stick moves focus
+    if (this.ready) {
+      if (this.input.padPressed(9)) { if (this.mode === 'play' && !this.anyOverlay()) this.pause(); else if (this.mode === 'pause') this.resumeAll(); }
+      else if (this.ui.open || this.anyOverlay()) { if (this.input.padPressed(1)) this.back('pad'); else this.ui.padNav(); }
     }
+    const t1 = performance.now();
     this.registry.update(this.mode === 'play' ? dt : 0);
     if (this.mode === 'play') { this.autosaveT += dt; if (this.autosaveT >= 60) { this.autosaveT = 0; this.saveNow(true); } }
     this.events.emit('frame', dt);
     this.debug.frame(dt);
+    const t2 = performance.now(); p.update = t2 - t1;
     this.render.render(dt);
+    p.render = performance.now() - t2; p.sim = simMs;
+    this.perf.sample(dt * 1000);
   }
+  /** Map, job brief, photo mode, safehouse panel: overlays that are not in the UI stack but take Esc / B. */
+  anyOverlay() { const m: any = this.registry.get('map'); return !!m?.el; }
+  /** Esc / B: back exactly one level. Rebind capture -> top menu -> overlays (map, brief, photo, panels) -> pause. */
+  back(source: 'key' | 'pad' = 'key') {
+    if (!this.ready) return;
+    if (this.input.rebindTarget || this.input.padRebindTarget) { this.input.rebindTarget = null; this.input.padRebindTarget = null; this.events.emit('rebindCancelled'); return; }
+    // Chrome swallows the first Esc to release pointer lock and we pause on that; a stray keydown right after must not unpause
+    if (source === 'key' && performance.now() - this.lockPauseAt < 350) return;
+    if (this.ui.back()) return;
+    if (this.pauseGuards.some(f => f())) return;
+    if (this.mode === 'play') this.pause();
+  }
+  /** Resume from pause even if a menu is open on top of it. */
+  resumeAll() { this.ui.clear(); this.resume(); }
+  saveSettingsQuiet() { saveSettings(this.settings); }
   wantsPointerLock() { return this.mode === 'play' && !this.ui.open; }
 
   async startGame(kind: 'new' | 'continue' | 'file') {
@@ -114,7 +194,7 @@ export class Game {
   applySave(s: SaveFile, recovered: boolean) {
     this.state = s.state;
     for (const sys of this.registry.systems) if (sys.load && !this.registry.disabled.has(sys.id)) { try { sys.load((s.state as any).systems?.[sys.id]); } catch (e) { this.registry.fail(sys, 'load', e); } }
-    if (s.settings) { this.settings = { ...this.settings, ...s.settings }; saveSettings(this.settings); this.input.applyOverrides(this.settings.bindings); }
+    if (s.settings) { this.settings = migrateSettings({ ...this.settings, ...s.settings }); saveSettings(this.settings); this.input.refreshBindings(); }
     if (recovered) this.toast(t('recovered'), 5000);
     this.events.emit('stateLoaded', this.state);
   }
