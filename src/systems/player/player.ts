@@ -1,0 +1,200 @@
+import * as THREE from 'three/webgpu';
+import type RAPIER from '@dimforge/rapier3d-compat';
+import type { Game } from '../../core/game';
+import type { System } from '../../core/registry';
+import { GROUP, groups, Physics } from '../../physics/physics';
+import { PLAYER } from '../../data/player';
+import { loadGLB } from '../../core/assets';
+import type { VehicleSystem } from '../vehicles/vehicles';
+import type { Vehicle } from '../../entities/vehicle';
+
+type PState = 'foot' | 'breakin' | 'entering' | 'driving' | 'exiting';
+const ANIM = { idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Jog_Fwd_Loop', sprint: 'Sprint_Loop', jump: 'Jump_Start', fall: 'Jump_Loop', land: 'Jump_Land', aim: 'Pistol_Aim_Neutral', shoot: 'Pistol_Shoot', reload: 'Pistol_Reload', melee: 'Punch_Cross', bat: 'Sword_Attack', enter: 'Interact', hit: 'Hit_Chest', death: 'Death01', drive: 'Driving_Loop' };
+const ONE_SHOT = new Set(['jump', 'land', 'shoot', 'reload', 'melee', 'bat', 'enter', 'hit', 'death']);
+
+/** On-foot controller (Rapier kinematic character), animation state machine, enter/exit vehicles. */
+export class PlayerSystem implements System {
+  id = 'player'; deps = ['physics', 'world', 'vehicles'];
+  g!: Game; phys!: Physics; vs!: VehicleSystem;
+  body!: RAPIER.RigidBody; col!: RAPIER.Collider; cc!: RAPIER.KinematicCharacterController;
+  position = new THREE.Vector3(); prev = new THREE.Vector3(); cur = new THREE.Vector3();
+  yaw = 0; vy = 0; grounded = true; stamina = PLAYER.stamina; speedNow = 0; moving = false; sprinting = false;
+  fallStartY = 0; airborne = false; aiming = false;
+  state: PState = 'foot'; stateT = 0; vehicle: Vehicle | null = null; target: Vehicle | null = null;
+  model = new THREE.Group(); mixer: THREE.AnimationMixer | null = null; actions: Record<string, THREE.AnimationAction> = {}; cur_: string = '';
+  oneShotT = 0;
+  init(g: Game) {
+    this.g = g; this.phys = g.registry.get<Physics>('physics')!; this.vs = g.registry.get<VehicleSystem>('vehicles')!;
+    const R = this.phys.R;
+    this.body = this.phys.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, 2, 0));
+    this.col = this.phys.world.createCollider(R.ColliderDesc.capsule(PLAYER.capsuleHalf, PLAYER.capsuleR).setTranslation(0, PLAYER.capsuleHalf + PLAYER.capsuleR, 0).setCollisionGroups(groups(GROUP.PLAYER, GROUP.WORLD | GROUP.VEHICLE | GROUP.PED)), this.body);
+    const cc = this.cc = this.phys.world.createCharacterController(0.02);
+    cc.setMaxSlopeClimbAngle(PLAYER.slopeDeg * Math.PI / 180); cc.setMinSlopeSlideAngle(50 * Math.PI / 180);
+    cc.enableAutostep(PLAYER.step, 0.2, false); cc.enableSnapToGround(PLAYER.snap); cc.setApplyImpulsesToDynamicBodies(true); cc.setSlideEnabled(true);
+    this.model.name = 'player';
+    g.scene.add(this.model);
+    g.events.on('teleport', (p: any) => this.teleport(p.x, p.y, p.z));
+    g.events.on('stateLoaded', (s: any) => { const p = s.player.pos; this.exitVehicleNow(true); this.teleport(p[0], p[1], p[2]); this.yaw = s.player.yaw || 0; this.applyOutfit(s.player.outfit || 0); });
+    g.events.on('gameStarted', (k: string) => { if (k === 'new') this.spawnNewGame(); });
+    // interim (phase 3): death puts you back on the nearest street; the WASTED flow replaces this in phase 4
+    g.events.on('playerDied', (e: any) => { if (g.registry.get('wanted')) return; const w: any = g.registry.get('world'); const n = w.city.nodes.reduce((b: any, x: any) => (Math.hypot(x.x - this.cur.x, x.z - this.cur.z) < Math.hypot(b.x - this.cur.x, b.z - this.cur.z) ? x : b)); this.teleport(n.x + 6.5, 0.5, n.z + 6.5); g.toast(e?.cause === 'drowned' ? "You can't swim. Back on dry land." : 'Back on your feet.'); });
+    g.debug.action('player.enterNearest', () => { const v = this.vs.nearest(this.cur, 30); if (!v) return 'no car'; v.locked = false; this.seat(v); this.vehicle = v; return v.id; });
+    g.debug.action('player.exit', () => { this.exitVehicleNow(false); return 'ok'; });
+    g.debug.action('player.yaw', (y: number) => { this.yaw = +y; return this.yaw; });
+    return this.loadModel();
+  }
+  async loadModel() {
+    const gltf = await loadGLB('char/mannequin.glb');
+    const scene: THREE.Object3D = gltf.scene;
+    const box = new THREE.Box3().setFromObject(scene); const h = box.max.y - box.min.y || 1.8;
+    const s = PLAYER.height / h; scene.scale.setScalar(s); scene.position.y = -box.min.y * s;
+    scene.traverse((o: any) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; if (o.material?.name === 'M_Main') o.material = o.material.clone(); } });
+    this.model.add(scene);
+    this.mixer = new THREE.AnimationMixer(scene);
+    for (const [k, name] of Object.entries(ANIM)) {
+      const clip = gltf.animations.find((a: THREE.AnimationClip) => a.name === name); if (!clip) continue;
+      const a = this.mixer.clipAction(clip); if (ONE_SHOT.has(k)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+      this.actions[k] = a;
+    }
+    this.play('idle', 0);
+    this.applyOutfit(this.g.state.player.outfit || 0);
+  }
+  applyOutfit(i: number) { const c = PLAYER.outfits[i % PLAYER.outfits.length]; this.model.traverse((o: any) => { if (o.isMesh && o.material?.name === 'M_Main') o.material.color.setHex(c); }); }
+  play(k: string, fade = 0.18) {
+    if (this.cur_ === k || !this.actions[k]) return;
+    const next = this.actions[k]; const prev = this.actions[this.cur_];
+    next.reset().setEffectiveWeight(1).play(); if (prev) next.crossFadeFrom(prev, fade, false);
+    this.cur_ = k; if (ONE_SHOT.has(k)) this.oneShotT = next.getClip().duration * 0.9;
+  }
+  spawnNewGame() {
+    // phase 2: start on a downtown sidewalk with a parked Coastline nearby
+    const w: any = this.g.registry.get('world'); const city = w.city;
+    const n = city.nodes.reduce((b: any, x: any) => (Math.hypot(x.x - 150, x.z + 150) < Math.hypot(b.x - 150, b.z + 150) ? x : b));
+    // corner of the block south-east of the junction, facing south down the street with two parked cars
+    this.teleport(n.x + 6.5, 0.5, n.z + 9); this.yaw = 0;
+    const cam: any = this.g.registry.get('camera'); if (cam) { cam.yaw = Math.PI; cam.pitch = -0.12; }
+    if (!this.vs.list.length) { const v = this.vs.spawn('coastline', new THREE.Vector3(n.x + 2.3, 0.3, n.z + 22), 0, 0xff4fa3); v.locked = true; const v2 = this.vs.spawn('coastline', new THREE.Vector3(n.x + 2.3, 0.3, n.z + 32), 0, 0x3ad6ff); v2.locked = false; }
+  }
+  teleport(x: number, y: number, z: number) {
+    if (this.state !== 'foot') this.exitVehicleNow(true);
+    this.body.setTranslation({ x, y, z }, true); this.body.setNextKinematicTranslation({ x, y, z });
+    this.cur.set(x, y, z); this.prev.copy(this.cur); this.position.copy(this.cur); this.g.focus.set(x, y, z); this.vy = 0; this.fallStartY = y; this.airborne = false;
+  }
+  camYaw() { const c: any = this.g.registry.get('camera'); return c ? c.yaw : this.yaw; }
+  fixedUpdate(dt: number) {
+    const inp = this.g.input; this.stateT += dt;
+    if (this.state === 'driving' && this.vehicle) {
+      const v = this.vehicle; v.input.throttle = inp.throttle(); v.input.brake = inp.brakeAmt(); v.input.steer = inp.steer; v.input.handbrake = inp.down('handbrake');
+      const t = v.body.translation(); this.prev.copy(this.cur); this.cur.set(t.x, t.y, t.z);
+      this.body.setNextKinematicTranslation({ x: t.x, y: -50, z: t.z });
+      return;
+    }
+    if (this.state === 'breakin' || this.state === 'entering' || this.state === 'exiting') { this.prev.copy(this.cur); this.stepStates(dt); return; }
+    // on foot
+    const cy = this.camYaw();
+    const mx = inp.move.x, my = inp.move.y; const mag = Math.min(1, Math.hypot(mx, my));
+    this.moving = mag > 0.1;
+    const padWalk = inp.lastDevice === 'pad' && mag < 0.55;
+    this.sprinting = this.moving && inp.down('sprint') && this.stamina > 0.1 && !this.aiming;
+    if (this.sprinting) this.stamina = Math.max(0, this.stamina - dt); else this.stamina = Math.min(PLAYER.stamina, this.stamina + dt * PLAYER.staminaRegen);
+    const speed = !this.moving ? 0 : this.sprinting ? PLAYER.sprint : padWalk || this.aiming ? PLAYER.walk : PLAYER.run;
+    const fx = -Math.sin(cy), fz = -Math.cos(cy), rx = Math.cos(cy), rz = -Math.sin(cy);
+    let dx = (fx * my + rx * mx), dz = (fz * my + rz * mx); const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+    if (this.moving && !this.aiming) { const want = Math.atan2(dx, dz); let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 12); }
+    if (this.aiming) this.yaw = cy + Math.PI;
+    if (this.grounded && inp.consume('jump')) { this.vy = Math.sqrt(2 * 9.81 * PLAYER.jumpHeight); this.grounded = false; this.play('jump', 0.1); }
+    this.vy -= 9.81 * dt; if (this.grounded && this.vy < 0) this.vy = -2;
+    const des = { x: dx * speed * dt, y: this.vy * dt, z: dz * speed * dt };
+    this.cc.computeColliderMovement(this.col, des, this.phys.R.QueryFilterFlags.EXCLUDE_SENSORS, groups(GROUP.PLAYER, GROUP.WORLD | GROUP.VEHICLE));
+    const mv = this.cc.computedMovement(); const wasGrounded = this.grounded; this.grounded = this.cc.computedGrounded();
+    const t = this.body.translation(); const nx = t.x + mv.x, ny = t.y + mv.y, nz = t.z + mv.z;
+    this.body.setNextKinematicTranslation({ x: nx, y: ny, z: nz });
+    this.speedNow = Math.hypot(mv.x, mv.z) / dt;
+    // fall tracking + damage
+    if (!this.grounded) { if (!this.airborne) { this.airborne = true; this.fallStartY = t.y; } this.fallStartY = Math.max(this.fallStartY, t.y); }
+    if (this.grounded && this.airborne) { this.airborne = false; const fall = this.fallStartY - ny; if (fall > 1.4) this.play('land', 0.08); if (fall > PLAYER.fallDamageFrom) { const dmg = Math.round((fall - PLAYER.fallDamageFrom) * PLAYER.fallDamagePerM + 5); this.g.events.emit('playerDamaged', { amount: dmg, cause: 'fall' }); this.g.input.rumble(0.8, 200); (this.g.registry.get('camera') as any)?.shake(0.6); } }
+    if (ny < -30) this.teleport(nx, 5, nz);
+    this.prev.copy(this.cur); this.cur.set(nx, ny, nz);
+    void wasGrounded;
+    // interact: enter nearest car
+    this.target = this.findEnterable();
+    if (inp.pressed('interact')) {
+      const tr: any = this.g.registry.get('traffic'); const j = tr ? tr.nearestJackable(this.cur, 3.2) : -1;
+      const jd = j >= 0 ? Math.hypot(tr.sim.cars[j * 12 + 5] - this.cur.x, tr.sim.cars[j * 12 + 6] - this.cur.z) : Infinity;
+      const td = this.target ? this.target.curPos.distanceTo(this.cur) : Infinity;
+      if (this.target && td <= jd) { inp.consume('interact'); this.beginEnter(this.target); }
+      else { if (j >= 0) { inp.consume('interact'); const v = tr.toPhysical(j, 'carjack'); if (v) { v.locked = false; this.g.events.emit('crime', { type: 'carjack', pos: v.curPos.clone() }); this.g.events.emit('vehicleStolen', { vehicle: v.id, seen: true }); this.beginEnter(v); } } }
+    }
+  }
+  postPhysics() { if (this.state === 'foot') { const t = this.body.translation(); this.cur.set(t.x, t.y, t.z); } }
+  findEnterable() { const v = this.vs.nearest(this.cur, PLAYER.enterRange + 1.5); if (!v) return null; return this.doorPos(v).distanceTo(this.cur) < PLAYER.enterRange ? v : null; }
+  doorPos(v: Vehicle) { return new THREE.Vector3(-(v.model.profile.width / 2 + 0.6), 0, 0.1).applyQuaternion(v.curQuat).add(v.curPos).setY(v.curPos.y); }
+  beginEnter(v: Vehicle) {
+    if (v.driver) return;
+    this.vehicle = v; this.stateT = 0;
+    if (v.locked) { this.state = 'breakin'; v.alarm = 20; this.g.events.emit('crime', { type: 'carBreakIn', pos: v.curPos.clone() }); }
+    else { this.state = 'entering'; this.play('enter', 0.12); }
+  }
+  stepStates(dt: number) {
+    const v = this.vehicle!;
+    if (this.state === 'breakin') {
+      const d = this.doorPos(v); this.cur.lerp(d.setY(this.cur.y), Math.min(1, dt * 6)); this.yaw = Math.atan2(v.curPos.x - this.cur.x, v.curPos.z - this.cur.z);
+      this.play('melee', 0.1);
+      if (this.stateT >= PLAYER.breakIn) { v.locked = false; this.state = 'entering'; this.stateT = 0; this.play('enter', 0.1); this.g.events.emit('vehicleStolen', { vehicle: v.id, seen: false }); }
+    } else if (this.state === 'entering') {
+      const d = this.doorPos(v); this.cur.lerp(d.setY(this.cur.y), Math.min(1, dt * 8)); this.yaw = Math.atan2(v.curPos.x - this.cur.x, v.curPos.z - this.cur.z);
+      if (this.stateT >= PLAYER.enterTime) this.seat(v);
+    } else if (this.state === 'exiting') {
+      if (this.stateT >= PLAYER.exitTime) this.exitVehicleNow(false);
+    }
+    this.body.setNextKinematicTranslation({ x: this.cur.x, y: this.cur.y, z: this.cur.z });
+  }
+  seat(v: Vehicle) {
+    this.state = 'driving'; this.stateT = 0; v.driver = this; v.locked = false;
+    this.col.setEnabled(false);
+    v.vis.root.add(this.model); this.model.position.copy(v.vis.driverSeat); this.model.rotation.set(0, 0, 0);
+    this.play('drive', 0.1);
+    this.g.events.emit('enteredVehicle', v);
+  }
+  requestExit() {
+    const v = this.vehicle; if (!v || this.state !== 'driving') return;
+    if (Math.abs(v.speed) * 3.6 > PLAYER.maxExitKmh) return;
+    this.state = 'exiting'; this.stateT = 0; this.play('enter', 0.1);
+    v.input = { throttle: 0, brake: 0, steer: 0, handbrake: true };
+  }
+  exitVehicleNow(instant: boolean) {
+    const v = this.vehicle; if (!v) { this.state = 'foot'; return; }
+    v.driver = null; v.input = { throttle: 0, brake: 0, steer: 0, handbrake: true };
+    const d = this.doorPos(v);
+    this.g.scene.add(this.model); this.model.position.set(0, 0, 0);
+    this.vehicle = null; this.state = 'foot'; this.col.setEnabled(true);
+    if (!instant) { this.body.setTranslation({ x: d.x, y: v.curPos.y + 0.2, z: d.z }, true); this.cur.set(d.x, v.curPos.y + 0.2, d.z); this.prev.copy(this.cur); }
+    this.yaw = Math.atan2(this.cur.x - v.curPos.x, this.cur.z - v.curPos.z);
+    this.g.events.emit('exitedVehicle', v);
+  }
+  update(dt: number) {
+    const g = this.g; const a = g.loop?.alpha ?? 1;
+    if (this.state === 'driving' && this.g.input.pressed('interact')) { this.g.input.consume('interact'); this.requestExit(); }
+    this.position.lerpVectors(this.prev, this.cur, a);
+    if (this.state !== 'driving' && this.state !== 'exiting') { this.model.position.copy(this.position); this.model.rotation.y = this.yaw; }
+    else if (this.state === 'exiting' && this.vehicle) { /* stays seated until the door opens */ }
+    // animation state
+    if (this.oneShotT > 0) this.oneShotT -= dt;
+    if (this.state === 'foot' && this.oneShotT <= 0) {
+      if (!this.grounded && this.vy < -1.5) this.play('fall');
+      else if (this.grounded) this.play(!this.moving ? (this.aiming ? 'aim' : 'idle') : this.sprinting ? 'sprint' : this.speedNow > 3 ? 'run' : 'walk');
+    }
+    this.mixer?.update(dt);
+    g.focus.copy(this.position);
+    g.state.player.pos = [this.position.x, this.position.y, this.position.z]; g.state.player.yaw = this.yaw;
+    if (g.mode === 'play') this.prompts();
+  }
+  prompts() {
+    const u = this.g.ui;
+    if (this.state === 'breakin') u.hint('Breaking in… ' + Math.min(100, Math.round(this.stateT / PLAYER.breakIn * 100)) + '%');
+    else if (this.state === 'driving') { const v = this.vehicle!; u.hint('Exit ' + u.key('interact') + ' · Camera ' + u.key('camera') + ' · Handbrake ' + u.key('handbrake')); }
+    else if (this.state === 'foot' && this.target) u.hint((this.target.locked ? 'Break in ' : 'Enter ') + this.target.model.name + ' ' + u.key('interact'));
+    else u.hint(null);
+  }
+  save() { return { outfit: this.g.state.player.outfit }; }
+}
