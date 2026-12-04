@@ -131,7 +131,7 @@ These were true on the date shown. If a tool or download fails or succeeds again
 
 * **Simulation is TypeScript only (v1):** traffic, ped and police batch simulation runs in TS over typed arrays, one call per fixed tick. The Rust `gte-sim` crate was dropped: both versions take under 0.05 ms per tick (Rust about 1.5x faster on a proper bench), which is under 0.3% of a frame, so it isn't worth a second language and toolchain. Revisit WASM only if the bench shows simulation above 2 ms per frame on a MacBook Air.
 
-* **AI:** navigation and steering from existing libraries (navcat or recast-navigation-js navmesh for peds and cops on foot, Yuka steering), with custom state machines on top
+* **AI:** navcat (MIT) navmesh and crowds for peds and cops on foot (recast-navigation-js only if navcat is too slow), with custom state machines on top. Remove Yuka (installed but unused, unmaintained since 2023).
 
 * **Raycasts:** three-mesh-bvh for bullets, camera collision and line of sight
 
@@ -480,7 +480,7 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
 * **Boats** (speedboat, jet ski) only after all of §5 is done (Phase 6)
 
-* **Damage:** health per car. Visible states: scratches, smoke, fire, then explosion after 5 seconds. Doors, bumpers and hood can detach.
+* **Damage:** health per car. Visible states: scratches and dents (material wear), dense smoke, fire, then explosion after 5 seconds. No detachable parts: damage doesn't need to be realistic.
 
 * **Enter/exit:** walk to a door and press interact. An occupied car means a carjack animation and the driver flees. Locked parked cars take a 1-second break-in with an alarm.
 
@@ -492,13 +492,15 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
 * **Traffic:** cars on the lane graph with car-following, traffic lights, lane changes and honking. Kinematic when far away, physical when near or hit.
 
+* **Traffic models are reused, not invented:** port the IDM car-following and MOBIL lane-change models from movsim/traffic-simulation-de (GPL-3.0, plain JS, fits our GPL repo; keep its notice) into the TypeScript batch sim. Our code only maps them onto the city's lane graph, lights and spawning: no browser traffic library does that part for a game.
+
 * **Density by district and time of day.** Caps: 40 moving cars and 60 peds near the player on Medium.
 
 * **Peds:** instanced, wander sidewalks, cross at crossings
 
 * **Ped states:** idle, walk, flee, cower, call police, fight back (some), ragdoll when hit, get up
 
-* **Ragdoll:** Rapier bodies with joints for the key bones, then blend back to animation
+* **Ragdoll:** Rapier bodies with joints for the key bones (mattvb91/rapierjs-ragdoll pattern). When the body settles, fade into a get-up animation. No physics-to-animation blending.
 
 ### 5.6 Combat
 
@@ -900,5 +902,9 @@ Also applied: review item 2 (the Commons share link never goes in the repo or ch
 * 16 error allowlist + 1-minute smoke, 17 drive time logged, 19 re-test facts, 20 licence scope, 22 renames, 23 measured budget: **yes, applied** (§0, §1, §3.4, §3.6, §5.1, §8, §10; Oliver left these to the agent)
 * Question 7 (Sketchfab): **closed**. No Sketchfab; assets come through the 3D Asset Server.
 
-**Still open for Oliver:** 13 remove Yuka (installed but unused, unmaintained since 2023) and use navcat crowds for people on foot plus a small custom car-following model for traffic; 14 ragdoll that fades into a get-up animation instead of blending physics back into animation; 15 debris props on heavy hits instead of detachable doors, bumpers and hoods.
+* 13 Remove Yuka; navcat for people on foot; traffic reuses movsim's IDM + MOBIL models: **yes, applied** (§3.1, §5.5)
+* 14 Ragdoll fades into a get-up animation (normal game practice): **yes, applied** (§5.5)
+* 15 Damage is scratches, dents, dense smoke, fire and explosion; no detachable parts or debris: **yes, applied** (§5.4)
+
+All review items are now decided.
 
