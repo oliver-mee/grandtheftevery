@@ -50,7 +50,7 @@ Every release updates `version.json` (version + What's New notes) and `docs/CHAN
 
 ## Working habits
 - The GitHub repo is the source of record. Push a branch after each working change. The Every Agent durable workspace is a scratch cache: save it after every fix or about every 20 minutes, never only at the end of a phase.
-- Merges: Oliver merges, or replies a plain one-word "yes" per PR for the agent to merge.
+- Merges: Oliver merges, or replies a plain one-word "yes" per PR for the agent to merge. Once the agent auto-merge workflow (PR #6) is on main, agent PRs merge themselves after CI passes.
 - Dev logs stay on (`[boot]`, `[perf]`, `[fx]`, `[gpu]`, `[physics]`...). Ask Oliver for his Chrome console output when a bug only shows on his Mac.
 - Headless Chromium renders WebGPU with SwiftShader, which drops the device after a few seconds. Real-Mac frame rates come from Oliver's bench numbers, not the sandbox.
 

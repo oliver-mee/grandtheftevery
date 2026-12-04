@@ -19,7 +19,7 @@ The PRD asked for CC0 kits, but by v0.6.0 an audit found the only third-party as
 
 ## Guidance
 - **Public assets first, every time.** Search Oliver's 3D Asset Server MCP first (search_assets, then get_asset, then curl the bundle URL), then the sources and recipes in the brief.
-- **Downloads that "fail" usually need the site's own flow, not a different source.** Kenney: GET the page with a cookie jar, read data-download-id, GET kenney.nl/download-link/<id> with the same cookies and Referer to get a signed URL. Free itch.io packs (Quaternius): GET the page for the csrf token, POST <game>/download_url, read data-upload_id, POST <game>/file/<upload_id> with the csrf token to get the file URL. Both work from the sandbox (2026-12-04). Hermes via Tincan only for token-gated sources such as Sketchfab.
+- **Downloads that "fail" usually need the site's own flow, not a different source.** Kenney: GET the page with a cookie jar, read data-download-id, GET kenney.nl/download-link/<id> with the same cookies and Referer to get a signed URL. Free itch.io packs (Quaternius): GET the page for the csrf token, POST <game>/download_url, read data-upload_id, POST <game>/file/<upload_id> with the csrf token to get the file URL. Both work from the sandbox (2026-12-04). Token-gated sources such as Sketchfab go on the missing-assets list and Oliver drops the files in.
 - **Kiln** (github.com/instruktlabs/kiln) only when nothing public fits on licence or quality.
 - **Never substitute code-built art silently.** A placeholder needs a row in the missing-assets list (PRD §8) and a line under "Custom decisions" in docs/PROGRESS.md.
 
