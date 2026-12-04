@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.1 (Oliver's 2026-12-04 playtest fixes, patch)
+- Auto preset: measured after boot settles (no long frames for 1.5 s), at each candidate preset, stepping up from Medium while the preset holds min(58, refresh - 2) fps average with a 95th-percentile frame inside 80% of that. The old 5 s run at Medium with cost ratios could never pick High or Ultra on a 60 Hz screen. Re-runs on a new version or GPU adapter, and from Settings > Graphics > Re-detect. Every step is logged as [render] auto preset.
+- Dynamic resolution ignores a flat browser cap (for example Chrome energy saver at 30 fps) instead of dropping to x0.60.
+- Character jitter: the player stalled for one physics step every 2-4 m. Root cause: the grounded player pushed down into the floor at 2 m/s, Rapier's character controller reported a toi=0 floor hit and zeroed the whole move. Grounded now means no downward push (snap-to-ground keeps the feet down). The walk/run clip now follows the input, not the per-step speed, so a hitch can't flip the animation. Pedestrians and traffic cars are drawn interpolated between fixed steps (they jumped every other frame at 120 Hz).
+- Minimap: heading-up in the car (it was rotating the wrong way) and on foot, refreshed at 30 Hz; the arrow shows the way you or the car face.
+- Bat: no aim camera, crosshair or aim pose with a melee weapon.
+- Police: cops carry a pistol (1-2 stars), SMG (3-4) or rifle (5, and SWAT) in the hand, and only firearms shoot. Root cause of the bats: the player and the pedestrian template shared one glTF scene, so every cop cloned the player's held bat.
+- Map overlay: fills its window, no scrollbar; the canvas is sized to the space left at screen resolution; wheel and pinch over the map never zoom the page; touchpad deltas are scaled and clamped (a mouse notch still zooms about 15%).
+- Cars on top: a parked car is never spawned into occupied space (a crashed car or the player); parked cars near your car become real while you drive, so crashes hit a real car instead of passing through; untouched ones go back to being scenery when you leave.
+- Narrow streets (stopgap until street types in 0.7.0): parked cars on one side only, flush with the kerb, and both traffic lanes shift away with a 0.25 m gap.
+- Marker rings render both faces (visible from inside).
+- SSGI on Ultra uses the GI output (getGINode) and is on again on WebGPU; the TSL rename warnings are gone (packNormalToRGB / unpackRGBToNormal).
+- Dev logs: every channel on in every build including Commons, listed at boot; [asset] now logs each model load.
+- Removed the unused Yuka dependency.
+- Tests: 9 new unit tests (auto preset picker at 60/120 Hz, browser cap, minimap maths, map wheel zoom) and 11 new in-game autotests (smooth motion at a simulated 120 Hz, auto preset fast clock, minimap heading-up, bat no aim, police no bats, map window, no cars on top, narrow-street parking, double-sided markers, Ultra effects all on, and no_system_errors, which runs last and fails if any system threw during the run).
+
 ## 0.6.0 (Oliver's v0.5 playtest fixes)
 - Loading: the bar moves through every boot step (no more 35% to 85% jump), with "0:12 elapsed · ~0:08 left" and the current step under it. The ETA learns from the last boot on this device.
 - Loading can't hang any more. Every step has a watchdog: a stuck step is named on screen and in the console; on WebGPU the game restarts on WebGL by itself (or right away with "Retry with WebGL") and Auto stays on WebGL on that device until you pick WebGPU in Settings. Shader precompile no longer blocks loading at all (most likely cause of the Mac hang: on a real GPU the precompile could stall; whatever is left now compiles while you play).

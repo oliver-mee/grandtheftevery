@@ -17,7 +17,7 @@ tags: [ssgi, tsl, three-r187, webgpu, post-processing, deprecation]
 
 # SSGI switched itself off on WebGPU, plus TSL rename warnings
 
-Status: diagnosed 2026-12-04 from Oliver's Chrome logs and the three.js r187 source. Fix planned for 0.6.1. Not yet fixed.
+Status: fixed in 0.6.1. Autotest ultra_fx_all_on checks every Ultra effect builds.
 
 ## Problem
 Ultra is meant to add SSGI (bounce light, the "RT look"). On Oliver's Mac it never ran: the effect threw while the pipeline was built and the fault-isolation wrapper turned it off. The console also showed two TSL deprecation warnings every boot.

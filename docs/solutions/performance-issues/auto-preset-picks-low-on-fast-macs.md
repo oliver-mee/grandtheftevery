@@ -16,7 +16,7 @@ tags: [presets, auto-detect, benchmark, vsync, webgpu, apple-silicon]
 
 # Auto graphics preset picked Low on a Mac that runs Ultra at about 92 fps
 
-Status: diagnosed 2026-12-04 from Oliver's Chrome logs and the code. Fix planned for 0.6.1 (see the playtest plan in docs/plans). Not yet fixed.
+Status: fixed in 0.6.1 (src/core/autopreset.ts). Confirm with Oliver's [render] auto preset log.
 
 ## Problem
 First launch with Auto ran a 5 second hidden benchmark and chose Low on Oliver's Mac. The same machine holds Ultra at 90+ fps, so players with good hardware start on the worst look.

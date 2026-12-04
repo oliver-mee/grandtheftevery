@@ -3,7 +3,11 @@ import type { Game } from './game';
  * Every category is throttled per key so a repeating problem logs once per window with a suppressed count.
  * `?quiet` turns the periodic [perf] line off. */
 const last = new Map<string, { t: number; n: number }>();
+/** 0.6.1: every channel is on by default in every build, the published Commons build included (no URL flag needed).
+ * The Settings toggle (0.8.0) will flip `on`. `?quiet` still mutes the periodic [perf] line. */
+export const DEVLOG = { on: true, channels: ['boot', 'perf', 'shader', 'fx', 'gpu', 'physics', 'asset', 'render', 'input', 'error'] };
 export function dlog(cat: string, msg: string, opts: { key?: string; every?: number; level?: 'log' | 'warn' } = {}) {
+  if (!DEVLOG.on && cat !== 'error') return;
   const key = cat + ':' + (opts.key ?? msg); const now = performance.now(); const every = opts.every ?? 5000;
   const e = last.get(key);
   if (e && now - e.t < every) { e.n++; return; }

@@ -3,12 +3,13 @@
 This repository is the source of record from v0.5.0 on.
 
 ## Current state (resume here)
-- Released line: v0.6.0 = Step A (Oliver's v0.5 playtest fixes). Main also has the GPL-3.0 LICENSE.
-- 2026-12-04: repo set up for Compound Engineering (AGENTS.md, STRATEGY.md, CONCEPTS.md, docs/plans, docs/solutions by category). The PRD and research brief now live in docs/product and docs/research and are the source of truth. Review decisions applied (PRD §12): Rust sim dropped for v1, §3.6b cut, missing-assets list instead of a failing guardrail, vertical slice inserted.
-- Next: 0.6.1 patch (Oliver's 2026-12-04 playtest bugs), then Phase 3a vertical slice (0.7.0). Plan: docs/plans/2026-12-04-001-fix-playtest-notes-allocation-plan.md. Waiting on Oliver's go before starting either.
-- Source of record: GitHub repo (one branch + PR per release, see CONTRIBUTING). Phase 6 sources already in the tree (audio, photo, ticker, MRT post effects) stay gated by version.json "phase" (5 now) except the renderer effects, which are live per preset.
+- Released line: v0.6.1 = Playtest fixes B (Oliver's 2026-12-04 playtest). Plan: docs/plans/2026-12-04-002-fix-playtest-b-0-6-1-plan.md (completed).
+- Next: Phase 3a vertical slice (0.7.0, Ocean Drive at final quality): plan it with ce-plan from the 0.7.0 section of docs/plans/2026-12-04-001-fix-playtest-notes-allocation-plan.md and PRD §7. Then 0.8.0 UI system, 0.9.0 rollout, 1.0.0 polish.
+- Waiting on Oliver: a Chrome console log from his Mac on 0.6.1 ([boot], [render] auto preset, [fx], [perf]) and a touchpad check of the map zoom.
+- Source of record: GitHub repo (one branch + PR per release, see CONTRIBUTING). Phase 6 sources already in the tree (audio, photo, ticker) stay gated by version.json "phase" (5 now); the renderer effects are live per preset.
 
 ## Custom decisions (one line each: what was built custom and why)
+- 0.6.1 auto preset step-up search, minimap heading-up maths, map wheel scaling, parked-spot free check, one-side parking lane layout: small custom code inside existing systems; no library covers these game-specific rules.
 - Cars, buildings, props, weapons, sky, water, audio: code-built in v0.1-v0.6 because Kenney/itch downloads returned 403 at the time (since solved). To be replaced with public assets from Phase 3a on; tracked under Missing assets.
 - Traffic/ped batch sim: custom TypeScript (no library does lane traffic); the Rust twin is dropped for v1.
 
@@ -22,6 +23,17 @@ This repository is the source of record from v0.5.0 on.
 | Props (palms, lamps, benches, kiosks) | code-built | 3a / 3c |
 | Night sky (stars), water normals | code-built | 3a |
 | SFX and music | synthesised (Tone.js) | 3a (SFX), 6 (radio) |
+
+## v0.6.1: Playtest fixes B
+| System | Works | Known bugs | How to test |
+|---|---|---|---|
+| auto preset | settles, measures each preset, steps up from Medium, refresh-aware, re-runs on version/adapter change, Re-detect button | real-Mac pick unconfirmed | unit autopreset.test.ts; autotest auto_preset_fast_clock; console [render] auto preset |
+| motion smoothness | player never stalls on flat ground; clip follows input; peds + traffic interpolated | ragdolls still draw at the sim rate | autotest char_smooth_120hz |
+| minimap | heading-up in car and on foot, arrow shows facing | none known | autotest minimap_heading_up |
+| bat / police weapons | bat has no aim; cops hold pistol/SMG/rifle by stars | none known | autotests bat_no_aim, police_no_bats |
+| map overlay | fills window, no scrollbar, gentle pinch/touchpad zoom, never zooms the page | touchpad feel needs Oliver | autotest map_window |
+| parked cars | no spawn into occupied space, real near your car, one-side parking on narrow streets | stopgap until street types (0.7.0) | autotests no_cars_on_top, narrow_street_parking |
+| markers, SSGI, dev logs | double-sided rings, SSGI on, all logs on | none known | autotests markers_double_sided, ultra_fx_all_on |
 
 ## v0.6.0: Step A (playtest fixes)
 | System | Works | Known bugs | How to test |
@@ -83,5 +95,4 @@ This repository is the source of record from v0.5.0 on.
 | range + links | challenges, medals, top 10, PNG, links | none known | autotest range_challenge; vitest challenge |
 
 ## Later (outside current phase)
-- Remove the Rust crate and its build/CI hooks (PR "Drop the Rust sim" opened 2026-12-04; merging it finishes this).
 - Combative review items left for Oliver: PRD §12.
