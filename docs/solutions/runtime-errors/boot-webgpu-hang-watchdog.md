@@ -1,7 +1,8 @@
 ---
 title: Loading hung forever on WebGPU (real Mac)
 date: 2026-12-03
-category: docs/solutions
+last_updated: 2026-12-04
+category: docs/solutions/runtime-errors
 module: core/boot
 problem_type: runtime_error
 component: tooling
@@ -36,5 +37,13 @@ After initAll the only WebGPU-specific await was the full-scene `compileAsync`; 
 - Smoke runner `WATCHDOG` check: `?renderer=webgpu&bootstall=peds&bootwatchdog=2500` must end on WebGL with `fallback=peds`.
 - Unit tests for progress/ETA/guard; `boot_progress` autotest: no single step moves the bar 50% or more.
 
+## Update 2026-12-04: WebGPU now works on the Mac
+- Since v0.6.0 the game boots on WebGPU on Oliver's M-series Mac (Chrome, Apple Metal-3 adapter) and runs Ultra at about 92 fps. The watchdog has not had to fire in his logs, so the hang most likely was the blocking shader precompile, which no longer holds boot.
+- Workaround if it ever comes back: open the game with ?renderer=webgl (or pick WebGL in Settings > Graphics). The watchdog does this by itself for a stuck step.
+- WebGPU stays the default renderer (PRD §3.1). Remaining WebGPU issues are separate: SSGI and the auto preset (see below).
+
 ## Related Issues
+- docs/solutions/test-failures/headless-swiftshader-webgpu-device-loss.md (why headless could not reproduce it)
+- docs/solutions/performance-issues/auto-preset-picks-low-on-fast-macs.md
+- docs/solutions/runtime-errors/ssgi-webgpu-gettexturenode-and-tsl-renames.md
 - src/core/boot.ts, src/core/game.ts (boot, step, bootStuck), src/ui/ui.ts (bootInfo, bootStuck), src/render/renderer.ts (decideBackend)

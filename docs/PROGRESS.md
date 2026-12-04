@@ -3,8 +3,25 @@
 This repository is the source of record from v0.5.0 on.
 
 ## Current state (resume here)
-- Released line: v0.6.0 = Step A (Oliver's v0.5 playtest fixes). Next: Phase 6 per PRD §7 (audio/radio incl. Every FM, Spiral ticker, photo mode, perf pass on all presets, UI polish, credits, bug bash; boats only if everything else passes), shipping as further minors, ending at v1.0.0.
-- Source of record: GitHub repo (import PR + one release branch per minor, see CONTRIBUTING). Phase 6 sources already in the tree (audio, photo, ticker, MRT post effects) stay gated by version.json "phase" (5 now) except the renderer effects, which are live per preset.
+- Released line: v0.6.0 = Step A (Oliver's v0.5 playtest fixes). Main also has the GPL-3.0 LICENSE.
+- 2026-12-04: repo set up for Compound Engineering (AGENTS.md, STRATEGY.md, CONCEPTS.md, docs/plans, docs/solutions by category). The PRD and research brief now live in docs/product and docs/research and are the source of truth. Review decisions applied (PRD §12): Rust sim dropped for v1, §3.6b cut, missing-assets list instead of a failing guardrail, vertical slice inserted.
+- Next: 0.6.1 patch (Oliver's 2026-12-04 playtest bugs), then Phase 3a vertical slice (0.7.0). Plan: docs/plans/2026-12-04-001-fix-playtest-notes-allocation-plan.md. Waiting on Oliver's go before starting either.
+- Source of record: GitHub repo (one branch + PR per release, see CONTRIBUTING). Phase 6 sources already in the tree (audio, photo, ticker, MRT post effects) stay gated by version.json "phase" (5 now) except the renderer effects, which are live per preset.
+
+## Custom decisions (one line each: what was built custom and why)
+- Cars, buildings, props, weapons, sky, water, audio: code-built in v0.1-v0.6 because Kenney/itch downloads returned 403 at the time (since solved). To be replaced with public assets from Phase 3a on; tracked under Missing assets.
+- Traffic/ped batch sim: custom TypeScript (no library does lane traffic); the Rust twin is dropped for v1.
+
+## Missing assets (tracked list, PRD §8; must be empty at 1.0)
+| Item | Current | Target phase |
+|---|---|---|
+| All car classes + motorbike | code-built meshes | 3a (two cars), 3c (rest) |
+| Buildings and structures | code-built boxes with details | 3a (slice district), 3c (city) |
+| Peds, cops, SWAT | Quaternius mannequin | 3a |
+| Weapons | code-built | 3c |
+| Props (palms, lamps, benches, kiosks) | code-built | 3a / 3c |
+| Night sky (stars), water normals | code-built | 3a |
+| SFX and music | synthesised (Tone.js) | 3a (SFX), 6 (radio) |
 
 ## v0.6.0: Step A (playtest fixes)
 | System | Works | Known bugs | How to test |
@@ -66,4 +83,5 @@ This repository is the source of record from v0.5.0 on.
 | range + links | challenges, medals, top 10, PNG, links | none known | autotest range_challenge; vitest challenge |
 
 ## Later (outside current phase)
-- (nothing parked yet)
+- Remove the Rust crate and its build/CI hooks (PR "Drop the Rust sim" opened 2026-12-04; merging it finishes this).
+- Combative review items left for Oliver: PRD §12.

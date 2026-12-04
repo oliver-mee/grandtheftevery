@@ -1,8 +1,10 @@
 ---
 title: Cars turned black up close (WebGL, Mac)
 date: 2026-12-03
-category: docs/solutions
+last_updated: 2026-12-04
+category: docs/solutions/ui-bugs
 module: render
+component: tooling
 problem_type: ui_bug
 symptoms:
   - Car paint turned black when the player got near (WebGL, real Mac)
@@ -24,7 +26,7 @@ Close up, real cars (clear-coat paint, glossy glass) went black on Oliver's Mac.
 - Autotest `car_closeup_not_black`: close-up render at Medium noon, Medium night and Low night; the car region must not be mostly black.
 
 ## Why This Works
-A near-mirror GGX lobe under a close light can exceed half-float range (65504). Inf then turns into NaN in AO, bloom and the TAA history and shows as black that spreads and sticks. Clamping (max/min also flush NaN on GPUs with IEEE fmax) and a roughness floor remove the overflow. Likely cause, not confirmed on the Mac yet: hand-test there.
+A near-mirror GGX lobe under a close light can exceed half-float range (65504). Inf then turns into NaN in AO, bloom and the TAA history and shows as black that spreads and sticks. Clamping (max/min also flush NaN on GPUs with IEEE fmax) and a roughness floor remove the overflow. Likely cause. Black cars were not reported in Oliver's 2026-12-04 playtest on v0.6.0, which supports it; still worth a hand check on WebGL.
 
 ## Prevention
 - Keep roughness floors on very glossy materials; keep the sanitise step first in the post chain.
