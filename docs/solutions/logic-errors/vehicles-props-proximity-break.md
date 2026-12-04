@@ -1,8 +1,9 @@
 ---
 title: Cars knocked over lamps they never touched
 date: 2026-12-03
-category: docs/solutions
+category: docs/solutions/logic-errors
 module: citylife / props
+component: tooling
 problem_type: logic_error
 symptoms:
   - Street lamps fell over as cars drove past them, leaving debris in the lane

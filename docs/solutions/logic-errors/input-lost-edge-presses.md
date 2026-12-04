@@ -1,8 +1,9 @@
 ---
 title: Key taps lost on frames without a physics step
 date: 2026-12-03
-category: docs/solutions
+category: docs/solutions/logic-errors
 module: core/input
+component: tooling
 problem_type: logic_error
 symptoms:
   - F (enter car) or Space (jump) sometimes did nothing, more often on fast displays

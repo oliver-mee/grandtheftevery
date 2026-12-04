@@ -1,8 +1,10 @@
 ---
 title: Entering a car flung it across the map
 date: 2026-12-03
-category: docs/solutions
+last_updated: 2026-12-04
+category: docs/solutions/runtime-errors
 module: player / vehicles
+component: tooling
 problem_type: runtime_error
 symptoms:
   - Pressing F next to a car launched it 20-40 m with the player inside, then it caught fire and exploded
@@ -41,3 +43,5 @@ The player is a Rapier kinematic body. Kinematic bodies have infinite mass, so m
 
 ## Related Issues
 - src/systems/player/player.ts, src/entities/vehicle.ts, src/systems/vehicles/vehicles.ts, src/systems/vehicles/autotests.ts
+- docs/solutions/runtime-errors/kinematic-bodies-launch-cars-unless-teleported.md (same infinite-mass push, from the traffic pool)
+- Open follow-up (0.6.1): crashing into a car, or entering a car with a passenger, spawned extra cars on top. Likely a spawn path that ignores occupied space; tracked in the playtest plan.
