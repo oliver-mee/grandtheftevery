@@ -1,12 +1,12 @@
-/** gte-sim interface + TypeScript reference implementation (PRD §3.1).
- * The Rust crate (crates/gte-sim) implements the same data layout and algorithm; one call per fixed tick.
+/** Traffic/ped batch simulation interface + its TypeScript implementation (PRD §3.1).
+ * One call per fixed tick over typed arrays. The Rust/WASM twin was removed in v0.6.1 (TS was faster on real hardware).
  * All state lives in typed arrays so JS reads positions without copying. */
 export const CAR_CAP = 64, PED_CAP = 96, OBS_CAP = 24;
 export const CF = 12; // car fields: link, dir, t, lane, speed, x, z, yaw, active, seed, wait, vmax
 export const PF = 14; // ped fields: x, z, yaw, speed, state, tx, tz, timer, bx0, bz0, bx1, bz1, active, seed
 export const PED = { IDLE: 0, WALK: 1, FLEE: 2, COWER: 3, RAGDOLL: 4, CALL: 5, FIGHT: 6 };
 export interface ISim {
-  readonly impl: 'ts' | 'rust';
+  readonly impl: 'ts';
   cars: Float32Array; peds: Float32Array; obstacles: Float32Array; signalState: Float32Array;
   setRoad(links: Float32Array, nodeAdj: Int32Array, nodeStart: Int32Array, signalled: Uint8Array, blocks: Float32Array): void;
   setObstacleCount(n: number): void;

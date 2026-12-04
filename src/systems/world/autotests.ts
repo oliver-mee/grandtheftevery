@@ -27,10 +27,6 @@ export const CITY_TESTS: Record<string, (c: Ctx) => Promise<void>> = {
     for (let i = 0; i < 40; i++) { step(g, 1); seen.add(tr.sim.signalState[node]); }
     assert(seen.has(0) && seen.has(2), 'signal phases do not cycle: ' + [...seen].join(','));
   },
-  async gte_sim_rust({ g, assert }) {
-    const { tr } = S(g); assert(tr.compare && tr.compare.rustMs > 0 && tr.compare.tsMs > 0, 'no Rust vs TS measurement');
-    const faster = tr.compare.rustMs <= tr.compare.tsMs ? 'rust' : 'ts'; if (!g.params.get('sim')) assert(tr.impl === faster, 'did not pick the faster sim (' + tr.impl + ')');
-  },
   async peds_react({ g, assert }) {
     const { peds, pl } = S(g); pl.teleport(0, 0.5, -300); step(g, 0.2);
     const ids: number[] = []; for (let i = 0; i < 8; i++) { const k = peds.spawnAt(8 + i, -290); if (k >= 0) ids.push(k); }

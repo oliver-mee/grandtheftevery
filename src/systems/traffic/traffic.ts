@@ -3,7 +3,6 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Game } from '../../core/game';
 import type { System } from '../../core/registry';
 import { ISim, TsSim, CAR_CAP, CF, LF } from './sim';
-import { createRustSim } from './rustsim';
 import { SPEED_KMH, districtAt, LinkFlag } from '../../data/city';
 import { MODELS, SPAWN } from '../../data/vehicles';
 import { buildCar } from '../../render/carmesh';
@@ -27,11 +26,11 @@ const CAPS: Record<string, number> = { low: 24, medium: 40, high: 48, ultra: 56 
 const KIN = 16;
 const TRAFFIC_MODELS = ['pico', 'coastline', 'brawler', 'riptide', 'vanta', 'mangrove', 'gator', 'cab', 'wasp'];
 
-/** Traffic: batch-simulated cars on the lane graph (gte-sim, Rust or TS reference), instanced rendering,
+/** Traffic: batch-simulated cars on the lane graph (TypeScript sim, one batch call per fixed tick), instanced rendering,
  * kinematic colliders near the player, converted to physical cars when hit or carjacked. */
 export class TrafficSystem implements System {
   id = 'traffic'; deps = ['world', 'vehicles', 'physics'];
-  g!: Game; sim!: ISim; impl = 'ts'; ms = 0; compare: any = null;
+  g!: Game; sim!: ISim; impl = 'ts'; ms = 0;
   carModel = new Array<string>(CAR_CAP).fill(''); carColor = new Array<number>(CAR_CAP).fill(0);
   meshes: Record<string, { paint: THREE.InstancedMesh; dark: THREE.InstancedMesh }> = {};
   kin: { body: any; col: any; car: number }[] = [];
@@ -49,40 +48,18 @@ export class TrafficSystem implements System {
     const blocks: number[] = []; for (const b of c.blocks) if (b.x1 - b.x0 > 6 && b.z1 - b.z0 > 6) blocks.push(b.x0, b.z0, b.x1, b.z1);
     const road = [links, new Int32Array(adj), start, sig, new Float32Array(blocks)] as const;
     this.road = road;
-    const want = g.params.get('sim');
-    let rust: ISim | null = null;
-    try { rust = await createRustSim(); rust.setRoad(...road); } catch (e) { console.warn('[traffic] gte-sim WASM unavailable, using TS reference:', (e as any)?.message || e); }
-    const ts = new TsSim(); ts.setRoad(...road);
-    if (rust && want !== 'ts') {
-      this.compare = this.measure(rust, ts);
-      this.sim = want === 'rust' || this.compare.rustMs <= this.compare.tsMs ? rust : ts;
-      console.log('[traffic] gte-sim rust ' + this.compare.rustMs.toFixed(3) + ' ms/tick vs TS ' + this.compare.tsMs.toFixed(3) + ' ms/tick -> using ' + this.sim.impl);
-      // fresh state for the chosen sim
-      this.sim.cars.fill(0); this.sim.peds.fill(0);
-    } else this.sim = ts;
+    const ts = new TsSim(); ts.setRoad(...road); this.sim = ts;
     this.impl = this.sim.impl;
     (g as any).sim = this.sim;
     this.buildMeshes();
     const ph = g.registry.get<Physics>('physics')!; const R = ph.R;
     for (let i = 0; i < KIN; i++) { const body = ph.world.createRigidBody(R.RigidBodyDesc.kinematicPositionBased().setTranslation(0, -50, i * 10)); const col = ph.world.createCollider(R.ColliderDesc.cuboid(0.9, 0.7, 2.2).setTranslation(0, 0.75, 0).setCollisionGroups(groups(GROUP.VEHICLE, 0xffff)).setActiveEvents(R.ActiveEvents.CONTACT_FORCE_EVENTS), body); this.kin.push({ body, col, car: -1 }); }
     ph.forceListeners.push((h1, h2, f) => { if (f < 2500) return; for (const k of this.kin) if (k.car >= 0 && (k.col.handle === h1 || k.col.handle === h2)) { this.toPhysical(k.car, 'hit'); return; } });
-    g.debug.action('traffic.info', () => ({ impl: this.sim.impl, cars: this.activeCars(), ms: +this.ms.toFixed(3), compare: this.compare }));
-    g.debug.action('traffic.impl', async (which: string) => { await this.switchImpl(which === 'rust' ? 'rust' : 'ts'); return this.sim.impl; });
+    g.debug.action('traffic.info', () => ({ impl: this.sim.impl, cars: this.activeCars(), ms: +this.ms.toFixed(3) }));
     g.debug.action('traffic.fill', () => { for (let i = 0; i < 30; i++) this.spawnCar(true); return this.activeCars(); });
     g.debug.action('traffic.toggle', (on: string) => { this.enabled = on !== 'off'; if (!this.enabled) this.sim.cars.fill(0); return this.enabled; });
   }
   road: any;
-  /** Time both implementations on the same workload (40 cars, 60 peds, 300 ticks). */
-  measure(a: ISim, b: ISim) {
-    const seedCars = (s: ISim) => { const C = s.cars; C.fill(0); for (let i = 0; i < 40; i++) { const o = i * CF; C[o] = i * 7 % (this.road[0].length / LF); C[o + 1] = i % 2; C[o + 2] = (i * 13) % 60; C[o + 3] = 0; C[o + 8] = 1; C[o + 11] = 14; C[o + 9] = i; } };
-    const run = (s: ISim) => { seedCars(s); for (let k = 0; k < 30; k++) s.tick(1 / 60); const t0 = performance.now(); for (let k = 0; k < 300; k++) s.tick(1 / 60); return (performance.now() - t0) / 300; };
-    return { rustMs: run(a), tsMs: run(b) };
-  }
-  async switchImpl(which: 'rust' | 'ts') {
-    if (which === this.sim.impl) return;
-    const next: ISim = which === 'rust' ? await createRustSim() : new TsSim(); next.setRoad(...(this.road as [any, any, any, any, any]));
-    next.cars.set(this.sim.cars); next.peds.set(this.sim.peds); this.sim = next; this.impl = next.impl; (this.g as any).sim = next;
-  }
   buildMeshes() { for (const id of TRAFFIC_MODELS) { const mm = carInstanced(id, CAR_CAP, 'traffic-' + id); this.g.scene.add(mm.paint, mm.dark); this.meshes[id] = mm; } }
   activeCars() { let n = 0; const C = this.sim.cars; for (let i = 0; i < CAR_CAP; i++) if (C[i * CF + 8]) n++; return n; }
   pickModel(x: number, z: number) { const d = districtAt(x, z); const list = SPAWN[d] || SPAWN.downtown; const tot = list.reduce((a, b) => a + b[1], 0); let r = this.rng() * tot; for (const [m, w] of list) { r -= w; if (r <= 0) return m; } return list[0][0]; }
