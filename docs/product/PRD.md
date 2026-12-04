@@ -39,7 +39,7 @@ Almost everything in this game has been built before. Building it again by hand 
 
 * Boots in under 15 seconds on a MacBook Air (M-series, Chrome) and runs at 60fps on the Medium preset during the bench drive
 
-* **Zero console errors** in a 10-minute scripted autotest. The headless smoke test passes.
+* **Zero uncaught errors from our code** in a 10-minute scripted autotest. Known browser and driver messages (e.g. the headless WebGPU device drop) go in one allowlist file. The headless smoke test passes.
 
 * Every feature in §5 works end to end, and every feature's acceptance test (§8) passes
 
@@ -53,7 +53,9 @@ Almost everything in this game has been built before. Building it again by hand 
 
 ***
 
-## 1. Verified platform facts (checked live on 2026-12-03, do not re-litigate)
+## 1. Verified platform facts (checked live on 2026-12-03)
+
+These were true on the date shown. If a tool or download fails or succeeds against one of them, re-test once and update this section.
 
 **Commons** (hosting). A test page served from a Commons share link ran in headless Chromium:
 
@@ -127,7 +129,7 @@ Almost everything in this game has been built before. Building it again by hand 
 
 * **Physics:** `@dimforge/rapier3d-compat` (Rapier is Rust compiled to WASM, embedded as base64, single-threaded)
 
-* **Simulation is TypeScript only (v1):** traffic, ped and police batch simulation runs in TS over typed arrays, one call per fixed tick. The Rust `gte-sim` crate was dropped (TS was faster on Oliver's Mac: 0.023 vs 0.035 ms per tick). Revisit WASM only if the bench shows simulation above 2 ms per frame on a MacBook Air.
+* **Simulation is TypeScript only (v1):** traffic, ped and police batch simulation runs in TS over typed arrays, one call per fixed tick. The Rust `gte-sim` crate was dropped: both versions take under 0.05 ms per tick (Rust about 1.5x faster on a proper bench), which is under 0.3% of a frame, so it isn't worth a second language and toolchain. Revisit WASM only if the bench shows simulation above 2 ms per frame on a MacBook Air.
 
 * **AI:** navigation and steering from existing libraries (navcat or recast-navigation-js navmesh for peds and cops on foot, Yuka steering), with custom state machines on top
 
@@ -212,7 +214,9 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
   * Captures screenshots at day/night/rain
 
-  * Fails on any console error
+  * Fails on any uncaught error from our code (known browser/driver messages are in the allowlist)
+
+  * **Cadence:** a 1-minute smoke on every change; the full suite at each minor version and before 1.0
 
 ### 3.5 Input
 
@@ -256,7 +260,7 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 3. Optimise with `gltf-transform`: meshopt, KTX2 (UASTC for normals, ETC1S for colour), max 2K textures (1K on Low).
 4. Generate LODs (`gltf-transform simplify`) for buildings and cars.
 5. Build a manifest with hashed filenames. Load lazily per district chunk.
-6. **Budgets:** initial download ≤ 40 MB, total ≤ 250 MB, any single file ≤ 60 MB.
+6. **Budgets:** initial download ≤ 40 MB, total ≤ 250 MB, any single file ≤ 60 MB. The publish script measures them and fails if over. Kit textures: meshopt + KTX2 at 1K. HDRIs: 1K for lighting, 2K only on Ultra.
 
 ### 3.6b World data model (cut to the minimum on 2026-12-04)
 
@@ -355,9 +359,11 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
 * **Storm:** lightning that lights the clouds and the water, thunder delayed by distance
 
-* **Clouds:** raymarched volumetric clouds on High+, a layered cloud texture on Low/Medium
+* **Sky:** Poly Haven HDRIs per time band (night ones with stars), blended by the timecycle, plus three.js SkyMesh for the sun
 
-* weather-study is WebGL2 code. Port its ideas to TSL so they run on both backends, and credit it in ASSETS.md.
+* **Clouds:** vendored volumetric clouds from natural-disasters or ProceduralTerrains (both MIT, brief §7) on High/Ultra; a cloud layer texture on Low/Medium. Don't write our own raymarcher.
+
+* Keep weather-study's timecycle data model (above). Don't port its renderer.
 
 ### 4.5 Photo mode
 
@@ -371,7 +377,7 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
 ### 4.6 Water
 
-* Ocean plane with a wave normal map, reflections on High+, shoreline foam
+* **From libraries, not custom:** three-stylized-water on Low/Medium; poseidon or web-ocean-3d FFT ocean on High/Ultra (all MIT, brief §7), including shoreline foam
 
 * The player can't swim: deep water means WASTED after a few seconds. A swimming system is out of scope.
 
@@ -401,7 +407,7 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
 ### 5.1 World
 
-* **City core:** about 3 × 3 km, so a corner-to-corner drive takes about 5 minutes with traffic. Measure it with an autotest drive and tune the city size to hit 4.5 to 5.5 minutes.
+* **City core:** about 3 × 3 km, so a corner-to-corner drive takes about 5 minutes with traffic. An autotest drive logs the time (roughly 4 to 7 minutes is fine); it doesn't gate a release. Oliver judges size by feel.
 
 * **Districts:**
 
@@ -618,7 +624,7 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
 ### 5.12 Audio
 
-* **Radio** (in cars only): 4 stations, each with a host jingle generated by Tone.js
+* **Radio** (in cars only): 4 stations, music from files (brief §5: FreePD CC0, ccMixter CC-BY, itch CC0 synthwave), each with a short station jingle
 
   * *Neon FM:* synthwave
 
@@ -626,15 +632,15 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
   * *Bassline:* Latin trap / electronic
 
-  * *Every FM:* talk/music station: a DJ reading AI-news-style bits and ad breaks for Every products (§5.14). Voice lines are text-to-speech recorded at build time or text captions with music beds. No real staff voices.
+  * *Every FM:* talk/music station: a DJ reading AI-news-style bits and ad breaks for Every products (§5.14). v1: text captions over music beds. Text-to-speech voice is a Later item. No real staff voices.
 
-  * **Sources:** CC0/CC-BY tracks from the brief §5 if quality is good, otherwise procedural Tone.js generation. Mix both.
+  * **Sources:** files only. Tone.js is for adaptive music layering (the Kinema pattern), not for generating tracks.
 
   * Next/previous station, plus a radio-off option
 
 * **On foot:** district ambience (waves, traffic, crowds, nightlife), not music
 
-* **SFX:** engine loops pitched by RPM, tyre squeal, crashes, glass, gunfire per weapon (with distance attenuation), footsteps by surface, UI clicks, police sirens with Doppler
+* **SFX:** engine loops pitched by RPM, tyre squeal, crashes, glass, gunfire per weapon (with distance attenuation), footsteps by surface, UI clicks, police sirens with Doppler. All from files: Free Firearm Sound Library (CC0), Freesound CC0/CC-BY via Openverse, Kenney impact sounds, Meta Oculus footsteps (mapped to our surface categories). No synthesised SFX.
 
 * **Mixer:** master, music, SFX, ambience sliders. Ducking during the WASTED screen.
 
@@ -754,7 +760,7 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
 * **Boot:** no console errors on WebGPU and on forced WebGL2. The title screen shows in under 15 seconds (headless, local).
 
-* **City:** the same seed gives an identical road graph hash. The graph is connected. A corner-to-corner drive takes 4.5 to 5.5 minutes.
+* **City:** the same seed gives an identical road graph hash. The graph is connected. The corner-to-corner drive time is logged, not gating.
 
 * **Controls:**
 
@@ -842,7 +848,9 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
 * **Code licences:** MIT, Apache-2.0, BSD, MPL-2.0, LGPL and GPL code may be reused with its notice. The repo is GPL-3.0, so GPL code fits (Apache-2.0 and MIT are compatible with it). **Never copy code or data from GTA reverse-engineering repos** or anything derived from Rockstar files (firtoz/leonida-unfolded, GTA6-Asset-Info, Lilpez etc.): that is a DMCA risk, not a licence one. Patterns only.
 
-* **Asset licences:** no asset gets in without an `ASSETS.md` row. If unsure, leave it out.
+* **Asset licences:** no asset gets in without an `ASSETS.md` row. If unsure, leave it out. GPL-3.0 covers the code only: each asset keeps its own licence. BY-SA assets stay BY-SA when modified. BY-NC assets mean the game can never be sold. No ND assets.
+
+* **Names:** rename any asset whose source name echoes a GTA vehicle, weapon or place (e.g. Phoenix, Stallion). Skip any model that directly copies a GTA design.
 
 * **Scope creep:** anything not in this doc goes into a "Later" list in PROGRESS.md, not the build
 
@@ -885,5 +893,12 @@ Oliver's calls on the combative PRD review, applied in this revision:
 
 Also applied: review item 2 (the Commons share link never goes in the repo or changelog), item 7 (reuse beats "nothing outside this doc"), item 8 (corrected reuse sources; leonida and Kinema code usable), items 9 and 10 (follow from decision 6), item 18 (repo is the source of truth), item 21 (v0.6.0 features now listed in §3.5 and §4.8). Kiln added as the fallback model generator.
 
-**Left for Oliver** (not decided, not applied): 11 sky/clouds/water from vendored libraries, 12 SFX and music from files instead of synthesis, 13 replace Yuka with navcat crowds + small IDM traffic model, 14 ragdoll without blend-back, 15 debris props instead of detachable car parts, 16 console-error allowlist + 1-minute smoke per change, 17 drive time logged instead of gating, 19 re-test "verified facts", 20 licence scope line (GPL covers code only), 22 rename vehicles whose source names echo GTA, 23 measured download budget, and review question 7 (Sketchfab cars: hand download vs a token).
+**Second round (2026-12-04, evening):**
+
+* 11 Sky, clouds and water from libraries: **yes, applied** (§4.4, §4.6)
+* 12 SFX and music from files: **yes, applied** (§5.12)
+* 16 error allowlist + 1-minute smoke, 17 drive time logged, 19 re-test facts, 20 licence scope, 22 renames, 23 measured budget: **yes, applied** (§0, §1, §3.4, §3.6, §5.1, §8, §10; Oliver left these to the agent)
+* Question 7 (Sketchfab): **closed**. No Sketchfab; assets come through the 3D Asset Server.
+
+**Still open for Oliver:** 13 remove Yuka (installed but unused, unmaintained since 2023) and use navcat crowds for people on foot plus a small custom car-following model for traffic; 14 ragdoll that fades into a get-up animation instead of blending physics back into animation; 15 debris props on heavy hits instead of detachable doors, bumpers and hoods.
 
