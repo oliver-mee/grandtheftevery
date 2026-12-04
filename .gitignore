@@ -24,3 +24,6 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# compound engineering (machine-local config)
+.compound-engineering/*.local.yaml
