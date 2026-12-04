@@ -33,7 +33,7 @@ Almost everything in this game has been built before. Building it again by hand 
 
 * **Kiln** ([github.com/instruktlabs/kiln](https://github.com/instruktlabs/kiln), MIT, code to GLB with preview renders) **is the fallback model generator:** use it only when no public asset fits on licence or quality, and log why under "Custom decisions" (brief §10).
 
-* **Assets the sandbox can't download** (Kenney and itch now download through the recipes in brief §8): try the browser tool. If that fails, ask Oliver's agent Hermes through Tincan to fetch them and open a PR adding them to `assets/source`. Work on something else while waiting; never substitute code-built art.
+* **Assets the sandbox can't download** (Kenney and itch now download through the recipes in brief §8): try the browser tool. If that fails, add them to the tracked missing-assets list and ask Oliver to drop the files in. Work on something else while waiting; never substitute code-built art.
 
 ### Definition of done (v1.0)
 
@@ -251,7 +251,7 @@ AGENTS.md, STRATEGY.md, CONCEPTS.md at the root
 
 ### 3.6 Asset pipeline (`tools/assets`)
 
-1. Search the 3D Asset Server first (`search_assets` → `get_asset` → bundle URL; brief §10), then download from the sources in the brief §5, §8 and §10 (and any other free source found). For audio, fonts and textures not covered there, check free-for-creators. Kiln only as a last resort (see Reuse first). Prefer CLIs and APIs (Poly Haven, ambientCG, npm, GitHub releases). Kenney, Quaternius and free itch packs download from the sandbox with the brief §8 recipes; Hermes via Tincan only for token-gated sources (see Reuse first).
+1. Search the 3D Asset Server first (`search_assets` → `get_asset` → bundle URL; brief §10), then download from the sources in the brief §5, §8 and §10 (and any other free source found). For audio, fonts and textures not covered there, check free-for-creators. Kiln only as a last resort (see Reuse first). Prefer CLIs and APIs (Poly Haven, ambientCG, npm, GitHub releases). Kenney, Quaternius and free itch packs download from the sandbox with the brief §8 recipes; anything still out of reach goes on the missing-assets list (see Reuse first).
 2. Record every asset in `ASSETS.md`: name, source URL, author, licence. Accept CC0, CC-BY, CC-BY-SA, CC-BY-NC and any free licence that allows non-commercial use with credit (the game is non-commercial). Reject only: licences that forbid redistribution (e.g. raw Mixamo files, Sketchfab Standard/Editorial), anything ripped from a commercial game, and anything without a clear licence.
 3. Optimise with `gltf-transform`: meshopt, KTX2 (UASTC for normals, ETC1S for colour), max 2K textures (1K on Low).
 4. Generate LODs (`gltf-transform simplify`) for buildings and cars.

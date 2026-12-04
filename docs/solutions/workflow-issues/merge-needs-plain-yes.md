@@ -32,4 +32,5 @@ Asking the wrong way costs a full round trip each time.
 - Refused: "Yes merge PR4. if this passes do 3 too".
 
 ## Related
+- PR #6 adds a workflow that auto-merges the agent's own PRs after CI passes (same-repo only, never PRs touching .github/). Once it is merged, this one-word "yes" step is only needed for PRs the workflow skips.
 - AGENTS.md (Working habits)
