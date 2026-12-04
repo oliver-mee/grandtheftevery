@@ -2,18 +2,19 @@ import * as THREE from 'three/webgpu';
 import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import type { Game } from '../../core/game';
 import type { System } from '../../core/registry';
-import { CRIME_HEAT, STAR_THRESHOLDS, LOS_GRACE, LOSE_TIME, RESPONSE, COP, RESPRAY, ROBBERY, DEATH } from '../../data/heat';
+import { CRIME_HEAT, STAR_THRESHOLDS, LOS_GRACE, LOSE_TIME, RESPONSE, COP, RESPRAY, ROBBERY, DEATH , copWeapon } from '../../data/heat';
 import { WEAPONS, WEAPON_ORDER, ARMOUR_PRICE } from '../../data/weapons';
 import { makePlaces, Place } from '../../data/places';
 import type { Vehicle } from '../../entities/vehicle';
 import { mulberry32 } from '../../core/rng';
 import { h } from '../../ui/ui';
 
-export interface Cop { id: number; pos: THREE.Vector3; yaw: number; hp: number; swat: boolean; inCar: Vehicle | null; view: THREE.Object3D | null; mixer: THREE.AnimationMixer | null; actions: Record<string, THREE.AnimationAction>; anim: string; shootT: number; stuckT: number }
+export interface Cop { id: number; pos: THREE.Vector3; yaw: number; hp: number; swat: boolean; inCar: Vehicle | null; view: THREE.Object3D | null; mixer: THREE.AnimationMixer | null; actions: Record<string, THREE.AnimationAction>; anim: string; shootT: number; stuckT: number; weapon: string }
 interface CopCar { veh: Vehicle; role: 'cruiser' | 'swat' | 'roadblock'; crew: Cop[]; deployed: boolean; reverseT: number; stuckT: number }
 
 /** Heat + police (PRD §5.8), WASTED/BUSTED (§5.7), and the crime places: respray, gun store, store robberies. */
 export class WantedSystem implements System {
+  lastShotWeapon = '';
   id = 'wanted'; deps = ['player', 'vehicles', 'world', 'peds', 'combat'];
   g!: Game; heat = 0; stars = 0; unseenT = 99; seen = false; lastSeen = new THREE.Vector3(); searchR = 0;
   cops: Cop[] = []; cars: CopCar[] = []; nextId = 1; heli: { group: THREE.Group; rotor: THREE.Object3D; light: THREE.SpotLight; pos: THREE.Vector3; t: number } | null = null;
@@ -23,7 +24,7 @@ export class WantedSystem implements System {
   init(g: Game) {
     this.g = g; const w: any = g.registry.get('world'); this.places = makePlaces(w.city);
     const colors: Record<string, number> = { hospital: 0xffffff, police: 0x2f7cff, respray: 0x3ddc84, gunstore: 0xff8a3d, store: 0xffd23f };
-    for (const p of this.places) { const m = new THREE.Mesh(new THREE.CylinderGeometry(p.radius, p.radius, 0.25, 24, 1, true), w.mats.neon(colors[p.kind], 3)); m.position.set(p.door[0], 0.3, p.door[1]); m.name = 'marker-' + p.kind; g.scene.add(m); this.markers.push(m); }
+    for (const p of this.places) { const m = new THREE.Mesh(new THREE.CylinderGeometry(p.radius, p.radius, 0.25, 24, 1, true), w.mats.marker(colors[p.kind], 3)); m.position.set(p.door[0], 0.3, p.door[1]); m.name = 'marker-' + p.kind; g.scene.add(m); this.markers.push(m); }
     g.events.on('crime', (c: any) => this.onCrime(c));
     g.events.on('vehicleStolen', (e: any) => { const pl: any = g.registry.get('player'); if (e.seen || this.witnessed(pl.cur)) this.addHeat(CRIME_HEAT.carTheftSeen, 'carTheft'); });
     g.events.on('pedHit', (e: any) => { const pl: any = g.registry.get('player'); if (pl.vehicle && Math.hypot(pl.vehicle.curPos.x - e.x, pl.vehicle.curPos.z - e.z) < 7) this.onCrime({ type: e.dead ? 'killPed' : 'assault' }); });
@@ -58,7 +59,13 @@ export class WantedSystem implements System {
     for (const [k, n] of [['idle', 'Pistol_Idle_Loop'], ['run', 'Jog_Fwd_Loop'], ['aim', 'Pistol_Aim_Neutral'], ['die', 'Death01']]) { const c = peds.clips.find((a: any) => a.name === n); if (c) { const a = mixer.clipAction(c); if (k === 'die') { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } actions[k] = a; } }
     this.g.world.add(root); return { view: root, mixer, actions };
   }
-  spawnCop(x: number, z: number, swat = false): Cop { const v = this.copView(swat); const c: Cop = { id: this.nextId++, pos: new THREE.Vector3(x, 0.18, z), yaw: 0, hp: swat ? 150 : COP.health, swat, inCar: null, view: v.view, mixer: v.mixer, actions: v.actions, anim: '', shootT: 1 + this.rng(), stuckT: 0 }; this.cops.push(c); return c; }
+  spawnCop(x: number, z: number, swat = false): Cop { const v = this.copView(swat); const c: Cop = { id: this.nextId++, pos: new THREE.Vector3(x, 0.18, z), yaw: 0, hp: swat ? 150 : COP.health, swat, inCar: null, view: v.view, mixer: v.mixer, actions: v.actions, anim: '', shootT: 1 + this.rng(), stuckT: 0, weapon: copWeapon(this.stars, swat) }; this.arm(c); this.cops.push(c); return c; }
+  /** Put the cop's firearm in its right hand (a copy of the combat system's weapon mesh). */
+  arm(c: Cop) {
+    if (!c.view) return; const combat: any = this.g.registry.get('combat'); const src = combat?.gunMeshes?.[c.weapon]; if (!src) return;
+    let hand: THREE.Object3D | null = null; c.view.traverse((o: any) => { if (!hand && o.isBone && /hand/i.test(o.name) && /(r$|_r|right)/i.test(o.name)) hand = o; });
+    if (!hand) return; const m = src.clone(); m.visible = true; m.name = 'copweapon_' + c.weapon; m.scale.setScalar(1 / Math.max(0.001, c.view.scale.x)); (hand as THREE.Object3D).add(m);
+  }
   roadSpot(minD: number, maxD: number, ahead?: THREE.Vector3) {
     const w: any = this.g.registry.get('world'); const pl: any = this.g.registry.get('player'); const p = pl.cur; let best: any = null, bs = -1e9;
     for (const n of w.city.nodes) { const d = Math.hypot(n.x - p.x, n.z - p.z); if (d < minD || d > maxD) continue; let s = -Math.abs(d - (minD + maxD) / 2) + this.rng() * 30; if (ahead) s += ((n.x - p.x) * ahead.x + (n.z - p.z) * ahead.z) / d * 80; if (s > bs) { bs = s; best = n; } }
@@ -174,7 +181,7 @@ export class WantedSystem implements System {
       else c.anim = los ? 'aim' : 'idle';
       // shooting (always at 3+ stars, or when the player is armed and shooting)
       c.shootT -= dt;
-      if (los && d < COP.fireRange && c.shootT <= 0 && (this.stars >= 3 || (g.registry.get('combat') as any).current !== 'bat')) { c.shootT = 1 / COP.fireRate + this.rng() * 0.5; const hitChance = Math.max(0.12, 0.45 - d / 100 - (pl.vehicle ? 0.15 : 0)); const combat: any = g.registry.get('combat'); combat.tracer(c.pos.clone().setY(c.pos.y + 1.4), p.clone().setY(p.y + 1.2 + (this.rng() - 0.5))); if (this.rng() < hitChance) g.events.emit('playerDamaged', { amount: c.swat ? 12 : COP.damage, cause: 'shot by police' }); }
+      if (los && d < COP.fireRange && c.shootT <= 0 && !WEAPONS[c.weapon]?.melee && (this.stars >= 3 || (g.registry.get('combat') as any).current !== 'bat')) { c.shootT = 1 / COP.fireRate + this.rng() * 0.5; this.lastShotWeapon = c.weapon; const hitChance = Math.max(0.12, 0.45 - d / 100 - (pl.vehicle ? 0.15 : 0)); const combat: any = g.registry.get('combat'); combat.tracer(c.pos.clone().setY(c.pos.y + 1.4), p.clone().setY(p.y + 1.2 + (this.rng() - 0.5))); if (this.rng() < hitChance) g.events.emit('playerDamaged', { amount: c.swat ? 12 : COP.damage, cause: 'shot by police' }); }
       if (d < COP.bustRange && pl.state === 'foot' && pl.speedNow < 1.5) bust = true;
       // player's car runs a cop over
       if (pl.vehicle && Math.abs(pl.vehicle.speed) > 5 && pl.vehicle.curPos.distanceTo(c.pos) < 2.2) this.hitCop(c, Math.abs(pl.vehicle.speed) * 8, false);

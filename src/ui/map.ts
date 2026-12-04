@@ -1,4 +1,5 @@
 import type { Game } from '../core/game';
+import { wheelZoomFactor } from './minimap-math';
 import type { System } from '../core/registry';
 import { shortestPath } from '../world/roadpath';
 import { DISTRICTS } from '../data/city';
@@ -34,26 +35,34 @@ export class MapSystem implements System {
     };
     const render = (k: string) => { this.tab = k; content.replaceChildren(pages[k]()); [...tabs.children].forEach(c => c.classList.toggle('sel', (c as any).dataset.k === k)); };
     for (const [k, l] of [['map', 'Map'], ['save', 'Save & Load'], ['settings', 'Settings'], ['stats', 'Stats'], ['daily', 'Daily Jobs'], ['credits', 'Credits']]) tabs.append(h('button', { class: 'btn', 'data-k': k, onclick: () => render(k) }, l));
-    body.append(tabs, content);
-    this.el = h('div', { class: 'screen dim', id: 'mapscreen' }, h('div', { class: 'panel', style: 'width:min(1100px,96vw);height:88vh;max-height:none' }, h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'Everglade Bay'), h('button', { class: 'btn', onclick: () => this.close() }, 'Close')), body));
+    body.className = 'mapbody'; content.className = 'mapcontent'; body.append(tabs, content);
+    this.el = h('div', { class: 'screen dim', id: 'mapscreen' }, h('div', { class: 'panel mappanel' }, h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'Everglade Bay'), h('button', { class: 'btn', onclick: () => this.close() }, 'Close')), body));
+    // pinch / ctrl+wheel anywhere over the map screen must never zoom the page (0.6.1: map zoom and page zoom happened together)
+    this.el.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
     document.getElementById('ui')!.append(this.el); render(tab); g.ui.focusTop();
   }
-  close() { this.el?.remove(); this.el = null; if (this.fromPause && this.g.mode === 'pause') { this.fromPause = false; this.g.ui.showPause(); return; } if (this.g.mode === 'pause' && !this.g.ui.open) { this.g.mode = 'play'; try { (document.getElementById('game-canvas') as any)?.requestPointerLock?.()?.catch?.(() => {}); } catch {} } }
+  close() { this.ro?.disconnect(); this.ro = null; this.el?.remove(); this.el = null; if (this.fromPause && this.g.mode === 'pause') { this.fromPause = false; this.g.ui.showPause(); return; } if (this.g.mode === 'pause' && !this.g.ui.open) { this.g.mode = 'play'; try { (document.getElementById('game-canvas') as any)?.requestPointerLock?.()?.catch?.(() => {}); } catch {} } }
+  ro: ResizeObserver | null = null; dpr = 1;
   mapCanvas() {
-    const g = this.g; const cv = h('canvas', { width: 1040, height: 640, style: 'width:100%;border-radius:12px;cursor:crosshair;background:#0d2a3d' }) as HTMLCanvasElement;
+    const g = this.g; const cv = h('canvas', { class: 'mapcanvas' }) as HTMLCanvasElement;
+    const wrap = h('div', { class: 'mapwrap' }, cv);
     const pl: any = g.registry.get('player'); this.view.x = pl.cur.x; this.view.z = pl.cur.z;
-    const toWorld = (px: number, pz: number) => [(px - cv.width / 2) / this.view.s + this.view.x, (pz - cv.height / 2) / this.view.s + this.view.z];
+    // the canvas fills its part of the overlay at the screen's pixel density (no fixed 1040x640 box, no scrollbar)
+    const fit = () => { const d = this.dpr = Math.min(2, window.devicePixelRatio || 1); const w = Math.max(200, Math.round(wrap.clientWidth * d)), hh = Math.max(150, Math.round(wrap.clientHeight * d)); if (cv.width !== w || cv.height !== hh) { cv.width = w; cv.height = hh; } this.drawMap(cv); };
+    this.ro?.disconnect(); this.ro = new ResizeObserver(fit); this.ro.observe(wrap);
+    const toWorld = (px: number, pz: number) => { const s = this.view.s * this.dpr; return [(px - cv.width / 2) / s + this.view.x, (pz - cv.height / 2) / s + this.view.z]; };
     cv.onclick = (e) => { const r = cv.getBoundingClientRect(); const [x, z] = toWorld((e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height); this.waypoint = [x, z]; this.routeT = 0; this.updateRoute(); this.drawMap(cv); };
     cv.oncontextmenu = (e) => { e.preventDefault(); this.waypoint = null; this.route = []; this.drawMap(cv); };
-    cv.onwheel = (e) => { this.view.s = Math.max(0.08, Math.min(1.2, this.view.s * (e.deltaY > 0 ? 0.85 : 1.18))); this.drawMap(cv); };
+    cv.addEventListener('wheel', (e) => { e.preventDefault(); this.view.s = Math.max(0.08, Math.min(1.2, this.view.s * wheelZoomFactor(e.deltaY, e.deltaMode, e.ctrlKey))); this.drawMap(cv); }, { passive: false });
     let drag: [number, number] | null = null; cv.onmousedown = (e) => { if (e.button === 1 || e.shiftKey) drag = [e.clientX, e.clientY]; }; window.addEventListener('mouseup', () => drag = null);
     cv.onmousemove = (e) => { if (!drag) return; this.view.x -= (e.clientX - drag[0]) / this.view.s; this.view.z -= (e.clientY - drag[1]) / this.view.s; drag = [e.clientX, e.clientY]; this.drawMap(cv); };
-    this.drawMap(cv); return h('div', {}, cv, h('div', { style: 'font-size:12px;opacity:.7;margin-top:6px' }, 'Click: set waypoint · Right-click: clear · Wheel: zoom · Shift-drag: pan'));
+    requestAnimationFrame(fit);
+    return h('div', { class: 'maptab' }, wrap, h('div', { style: 'font-size:12px;opacity:.7;margin-top:6px' }, 'Click: set waypoint · Right-click: clear · Wheel or pinch: zoom · Shift-drag: pan'));
   }
   drawMap(cv: HTMLCanvasElement) {
     const g = this.g; const ctx = cv.getContext('2d')!; const w: any = g.registry.get('world'); const v = this.view;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#0d2a3d'; ctx.fillRect(0, 0, cv.width, cv.height);
-    ctx.setTransform(v.s, 0, 0, v.s, cv.width / 2 - v.x * v.s, cv.height / 2 - v.z * v.s);
+    const vs = v.s * this.dpr; ctx.setTransform(vs, 0, 0, vs, cv.width / 2 - v.x * vs, cv.height / 2 - v.z * vs);
     ctx.fillStyle = '#2b3a2b'; ctx.fillRect(-3000, -1600, 1500, 3200);
     for (const b of w.city.blocks) { ctx.fillStyle = DISTRICTS[b.district as keyof typeof DISTRICTS].color + '55'; ctx.fillRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0); }
     ctx.strokeStyle = '#e8e8f0'; for (const l of w.city.links) { const a = w.city.nodes[l.a], b = w.city.nodes[l.b]; ctx.lineWidth = l.width; ctx.beginPath(); ctx.moveTo(a.x, a.z); ctx.lineTo(b.x, b.z); ctx.stroke(); }

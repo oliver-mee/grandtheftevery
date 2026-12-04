@@ -43,3 +43,11 @@ pre.credits{white-space:pre-wrap;font-size:12px;line-height:1.5;opacity:.9}
 .lockhint{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font-size:14px;background:rgba(7,8,26,.7);padding:9px 16px;border-radius:10px;pointer-events:none}
 
 html,body{overscroll-behavior:none}
+
+/* 0.6.1 map overlay: fills its window, no scrollbar, canvas sized to the space left */
+.mappanel{width:min(1100px,96vw);height:88vh;max-height:none;display:flex;flex-direction:column;overflow:hidden}
+.mapbody{flex:1;min-height:0;display:flex;flex-direction:column}
+.mapcontent{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.maptab{height:100%;display:flex;flex-direction:column}
+.mapwrap{flex:1;min-height:0;position:relative}
+.mapcanvas{position:absolute;inset:0;width:100%;height:100%;border-radius:12px;cursor:crosshair;background:#0d2a3d;touch-action:none}

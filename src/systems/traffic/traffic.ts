@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { laneLayout } from '../../world/world';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Game } from '../../core/game';
 import type { System } from '../../core/registry';
@@ -41,7 +42,8 @@ export class TrafficSystem implements System {
     this.g = g; const w: any = g.registry.get('world'); const c = w.city;
     // road arrays (lane graph)
     const links = new Float32Array(c.links.length * LF);
-    c.links.forEach((l: any, i: number) => { const a = c.nodes[l.a], b = c.nodes[l.b]; const o = i * LF; links.set([a.x, a.z, b.x, b.z, Math.hypot(b.x - a.x, b.z - a.z), SPEED_KMH[l.speed] / 3.6, l.lanesAB, l.a, l.b, Math.abs(b.z - a.z) > Math.abs(b.x - a.x) ? 0 : 1], o); this.linkMid.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, i }); });
+    const wld: any = g.registry.get('world');
+    c.links.forEach((l: any, i: number) => { const a = c.nodes[l.a], b = c.nodes[l.b]; const o = i * LF; const ly = laneLayout(l.width, l.lanesAB, wld?.parkSide?.[i] || 0); links.set([a.x, a.z, b.x, b.z, Math.hypot(b.x - a.x, b.z - a.z), SPEED_KMH[l.speed] / 3.6, l.lanesAB, l.a, l.b, Math.abs(b.z - a.z) > Math.abs(b.x - a.x) ? 0 : 1, ly.laneW, ly.shift], o); this.linkMid.push({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, i }); });
     const start = new Int32Array(c.nodes.length + 1); const adj: number[] = [];
     c.nodes.forEach((n: any, i: number) => { start[i] = adj.length; for (const li of n.links) adj.push(li); }); start[c.nodes.length] = adj.length;
     const sig = new Uint8Array(c.nodes.length); for (const s of w.signals) sig[s.node] = 1;
@@ -107,6 +109,9 @@ export class TrafficSystem implements System {
     for (const v of vs.list) { if (n >= 23) break; if (Math.abs(v.curPos.x - f.x) > 200 || Math.abs(v.curPos.z - f.z) > 200) continue; O[n * 3] = v.curPos.x; O[n * 3 + 1] = v.curPos.z; O[n * 3 + 2] = 0.5; n++; }
     const peds: any = g.registry.get('peds'); if (peds) n = peds.roadObstacles(O, n, 23);
     this.sim.setObstacleCount(n);
+    // snapshot the previous sim state so cars and peds render interpolated between fixed steps (no 60 Hz stutter at 90-120 fps)
+    if (this.prevCars.length !== this.sim.cars.length) { this.prevCars = new Float32Array(this.sim.cars.length); this.prevPeds = new Float32Array(this.sim.peds.length); }
+    this.prevCars.set(this.sim.cars); this.prevPeds.set(this.sim.peds);
     const t0 = performance.now(); this.sim.tick(dt); this.ms = this.ms * 0.9 + (performance.now() - t0) * 0.1;
     // spawn / despawn around the player
     this.spawnT -= dt;
@@ -128,12 +133,23 @@ export class TrafficSystem implements System {
     }
   }
   density() { const h = this.g.state.world.time; const night = h < 6 || h > 22 ? 0.55 : h < 8 || h > 19 ? 0.85 : 1; const d = districtAt(this.g.focus.x, this.g.focus.z); return night * (d === 'downtown' ? 1 : d === 'port' ? 0.6 : d === 'keys' ? 0.4 : 0.85); }
+  /** previous fixed-step copies of the sim buffers (render interpolation) */
+  prevCars = new Float32Array(0); prevPeds = new Float32Array(0);
+  /** interpolated x, z, yaw of a sim entity: alpha between the previous and current fixed step; a jump over 4 m (spawn, slot reuse) snaps */
+  lerpPose(cur: Float32Array, prev: Float32Array, o: number, out: number[]) {
+    const a = this.g.loop?.alpha ?? 1; const x = cur[o], z = cur[o + 1], y = cur[o + 2];
+    const px = prev[o], pz = prev[o + 1];
+    if (prev.length !== cur.length || Math.abs(px - x) + Math.abs(pz - z) > 4) { out[0] = x; out[1] = z; out[2] = y; return out; }
+    let dy = y - prev[o + 2]; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    out[0] = px + (x - px) * a; out[1] = pz + (z - pz) * a; out[2] = y - dy * (1 - a); return out;
+  }
+  private _pose = [0, 0, 0];
   update(dt: number) {
-    const C = this.sim.cars; const counts: Record<string, number> = {}; const d = this.dummy; const col = new THREE.Color();
+    const C = this.sim.cars; if (this.prevCars.length !== C.length) { this.prevCars = new Float32Array(C); this.prevPeds = new Float32Array(this.sim.peds); } const counts: Record<string, number> = {}; const d = this.dummy; const col = new THREE.Color();
     for (const id in this.meshes) counts[id] = 0;
     for (let i = 0; i < CAR_CAP; i++) {
       const o = i * CF; if (!C[o + 8]) continue; const id = this.carModel[i]; const mm = this.meshes[id]; if (!mm) continue; const k = counts[id]++;
-      d.position.set(C[o + 5], 0.05, C[o + 6]); d.rotation.set(0, C[o + 7], 0); d.updateMatrix();
+      const ps = this.lerpPose(C, this.prevCars, o + 5, this._pose); d.position.set(ps[0], 0.05, ps[1]); d.rotation.set(0, ps[2], 0); d.updateMatrix();
       mm.paint.setMatrixAt(k, d.matrix); mm.dark.setMatrixAt(k, d.matrix); col.setHex(this.carColor[i]); mm.paint.setColorAt(k, col);
     }
     for (const id in this.meshes) { const mm = this.meshes[id]; mm.paint.count = mm.dark.count = counts[id]; mm.paint.instanceMatrix.needsUpdate = mm.dark.instanceMatrix.needsUpdate = true; if (mm.paint.instanceColor) mm.paint.instanceColor.needsUpdate = true; }

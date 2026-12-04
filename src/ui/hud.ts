@@ -1,7 +1,10 @@
+import * as THREE from 'three/webgpu';
 import type { Game } from '../core/game';
 import type { System } from '../core/registry';
 import { WEAPONS } from '../data/weapons';
 import { h } from './ui';
+import { minimapRotation, arrowRotation } from './minimap-math';
+const _fw = new THREE.Vector3();
 
 /** HUD (PRD §5.13): health/armour arc, cash, heat stars, weapon + ammo, speed, rotating minimap with search area. Fades after 5 s idle. */
 export class HudSystem implements System {
@@ -39,11 +42,13 @@ export class HudSystem implements System {
     const sig = [Math.round(p.health), p.armour, Math.floor(s.cash), stars, c?.current, s.weapons[c?.current]?.mag].join('|'); const inp = g.input;
     if (sig !== this.last || inp.move.x || inp.move.y || inp.down('aim') || inp.down('fire')) { this.idle = 0; this.last = sig; } else this.idle += dt;
     const op = this.idle > 5 && stars === 0 && p.health > 50 ? '0.15' : '1'; this.el.style.opacity = op;
-    this.t -= dt; if (this.t <= 0) { this.t = 0.05; this.drawMap(); }
+    this.t -= dt; if (this.t <= 0) { this.t = 1 / 30; this.drawMap(); }
   }
+  lastRot = 0; lastArrow = 0;
   drawMap() {
     const g = this.g; const ctx = this.map.getContext('2d')!; const W = 190, R = 95, S = 0.32; const wld: any = g.registry.get('world'); const pl: any = g.registry.get('player'); const cam: any = g.registry.get('camera');
-    if (!wld || !pl) return; const px = pl.position.x, pz = pl.position.z; const rot = cam?.mode === 'car' || cam?.mode === 'carFP' ? -(Math.atan2(pl.vehicle?.forward().x || 0, pl.vehicle?.forward().z || 1)) + Math.PI : (cam?.yaw ?? 0);
+    if (!wld || !pl) return; const px = pl.position.x, pz = pl.position.z; const driving = !!pl.vehicle && (cam?.mode === 'car' || cam?.mode === 'carFP'); const q = pl.vehicle?.vis?.root?.quaternion; const fw = q ? _fw.set(0, 0, 1).applyQuaternion(q) : null; const heading = fw ? Math.atan2(fw.x, fw.z) : 0;
+    const rot = this.lastRot = minimapRotation(driving, cam?.yaw ?? 0, heading, cam?.carYawOff ?? 0);
     ctx.save(); ctx.clearRect(0, 0, W, W); ctx.beginPath(); ctx.arc(R, R, R - 1, 0, Math.PI * 2); ctx.clip(); ctx.fillStyle = 'rgba(16,40,60,.85)'; ctx.fillRect(0, 0, W, W);
     ctx.translate(R, R); ctx.rotate(rot); ctx.scale(S, S); ctx.translate(-px, -pz);
     ctx.fillStyle = 'rgba(70,70,90,.9)'; for (const b of wld.city.blocks) { if (Math.abs(b.x0 - px) > 400 && Math.abs(b.x1 - px) > 400) continue; if (Math.abs(b.z0 - pz) > 400 && Math.abs(b.z1 - pz) > 400) continue; ctx.fillRect(b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0); }
@@ -59,7 +64,7 @@ export class HudSystem implements System {
     }
     const job: any = g.registry.get('jobs'); job?.drawMinimap?.(ctx, S); const mp: any = g.registry.get('map'); mp?.drawMinimap?.(ctx, S); const sh: any = g.registry.get('safehouse'); if (sh?.door) { ctx.save(); ctx.translate(sh.door[0], sh.door[1]); ctx.rotate(-rot); ctx.fillStyle = '#ff3ea5'; ctx.font = 'bold ' + (18 / S) + 'px system-ui'; ctx.fillText('⌂', 0, 0); ctx.restore(); }
     ctx.restore();
-    // player arrow (always points up = camera forward)
-    ctx.save(); ctx.translate(R, R); const pyaw = pl.vehicle ? 0 : -(pl.yaw - (Math.PI - (cam?.yaw ?? 0))); ctx.rotate(pl.vehicle ? 0 : pyaw); ctx.fillStyle = '#ff3ea5'; ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 7); ctx.lineTo(0, 3); ctx.lineTo(-6, 7); ctx.closePath(); ctx.fill(); ctx.restore();
+    // player arrow: points the way the player (or car) faces; the map itself is heading-up
+    ctx.save(); ctx.translate(R, R); ctx.rotate(this.lastArrow = arrowRotation(driving ? heading : pl.yaw, rot)); ctx.fillStyle = '#ff3ea5'; ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 7); ctx.lineTo(0, 3); ctx.lineTo(-6, 7); ctx.closePath(); ctx.fill(); ctx.restore();
   }
 }

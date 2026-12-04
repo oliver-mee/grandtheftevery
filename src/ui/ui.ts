@@ -146,6 +146,7 @@ export class UI {
         row('Renderer (now: ' + g.render.backend.toUpperCase() + ')', sel(s.renderer, [['auto', 'Auto'], ['webgpu', 'WebGPU'], ['webgl', 'WebGL']], v => { s.renderer = v as any; save(); g.applyRendererChoice(); }, 'set-renderer')),
         row('Quality preset' + (s.preset === 'auto' && s.autoPicked ? ' (auto: ' + s.autoPicked + ')' : ''), sel(s.preset, [['auto', 'Auto'], ...Object.entries(PRESETS).map(([k, p]) => [k, p.name] as [string, string])], v => { s.preset = v as any; save(); g.applyPresetChoice(); }, 'set-preset')),
         row('Dynamic resolution', check(s.dynamicRes, v => { s.dynamicRes = v; save(); })),
+        row('Auto preset', h('button', { class: 'btn', id: 'btn-redetect', onclick: (e: any) => { const b = e.currentTarget as HTMLButtonElement; b.textContent = 'Measuring…'; b.disabled = true; s.preset = 'auto'; save(); g.autoBenchmark(pick => { b.textContent = 'Re-detect (picked ' + pick + ')'; b.disabled = false; }); } }, g.autoRunning ? 'Measuring…' : 'Re-detect')),
       ],
       audio: () => [row('Master', slider(s.master, v => { s.master = v; save(); })), row('Music', slider(s.music, v => { s.music = v; save(); })), row('Effects', slider(s.sfx, v => { s.sfx = v; save(); })), row('Ambience', slider(s.ambience, v => { s.ambience = v; save(); }))],
       controls: () => {

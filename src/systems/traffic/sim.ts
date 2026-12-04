@@ -13,8 +13,9 @@ export interface ISim {
   threat(x: number, z: number, r: number): void;
   tick(dt: number): void;
 }
-// link record: ax, az, bx, bz, len, vmax, lanes, a, b, axis (10 floats)
-export const LF = 10;
+// link record: ax, az, bx, bz, len, vmax, lanes, a, b, axis, laneW, shift (12 floats)
+// laneW/shift (0.6.1): narrower lanes moved away from a parked row; shift is along the A->B lanes' right-hand side
+export const LF = 12;
 const hash = (a: number, b: number) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 export class TsSim implements ISim {
@@ -66,7 +67,7 @@ export class TsSim implements ISim {
   placeCar(o: number) {
     const C = this.cars, L = this.links; const lo = (C[o] | 0) * LF; const dir = C[o + 1] | 0;
     const ax = dir === 0 ? L[lo] : L[lo + 2], az = dir === 0 ? L[lo + 1] : L[lo + 3], bx = dir === 0 ? L[lo + 2] : L[lo], bz = dir === 0 ? L[lo + 3] : L[lo + 1];
-    const len = L[lo + 4]; const ux = (bx - ax) / len, uz = (bz - az) / len; const t = Math.min(len, C[o + 2]); const off = ((C[o + 3] | 0) + 0.5) * 3.5;
+    const len = L[lo + 4]; const ux = (bx - ax) / len, uz = (bz - az) / len; const t = Math.min(len, C[o + 2]); const lw = L[lo + 10] || 3.5, sh = L[lo + 11]; const off = ((C[o + 3] | 0) + 0.5) * lw + (dir === 0 ? sh : -sh);
     C[o + 5] = ax + ux * t - uz * off; C[o + 6] = az + uz * t + ux * off; C[o + 7] = Math.atan2(ux, uz);
   }
   tickPeds(dt: number) {

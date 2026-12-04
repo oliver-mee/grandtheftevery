@@ -36,7 +36,7 @@ export class SafehouseSystem implements System {
     let best: any = null, bd = 1e9; for (const l of w.city.lots) { if (l.district !== 'canals') continue; const d = Math.hypot(l.x - SAFEHOUSE_NEAR[0], l.z - SAFEHOUSE_NEAR[1]); if (d < bd) { bd = d; best = l; } }
     const blk = w.city.blocks.find((b: any) => best.x > b.x0 && best.x < b.x1 && best.z > b.z0 && best.z < b.z1); const north = blk ? (best.z - blk.z0) < (blk.z1 - best.z) : false;
     this.door = [best.x - 3, north ? best.z - best.d / 2 - 1.8 : best.z + best.d / 2 + 1.8]; this.garageDoor = [best.x + 5, blk ? (north ? blk.z0 - 3.5 : blk.z1 + 3.5) : this.door[1] + 6];
-    const pink = w.mats.neon(0xff3ea5, 3); this.markerOut = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.25, 24, 1, true), pink); this.markerOut.position.set(this.door[0], 0.3, this.door[1]); g.world.add(this.markerOut);
+    const pink = w.mats.marker(0xff3ea5, 3); this.markerOut = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.25, 24, 1, true), pink); this.markerOut.position.set(this.door[0], 0.3, this.door[1]); g.world.add(this.markerOut);
     this.garageMarker = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 0.25, 24, 1, true), pink); this.garageMarker.position.set(this.garageDoor[0], 0.3, this.garageDoor[1]); g.world.add(this.garageMarker);
     w.landProviders.push((x: number, z: number) => x > O[0] - 200 && x < O[0] + 200 && z > O[2] - 200 && z < O[2] + 200);
     this.buildInterior();

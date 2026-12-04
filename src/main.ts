@@ -25,10 +25,12 @@ import { STEPA_TESTS } from './systems/tutorial/autotests';
 import { BenchSystem } from './systems/bench/bench';
 import { DRIVE_TESTS } from './systems/vehicles/autotests';
 import { AUTOTESTS } from './core/autotests';
+import { PATCH061_TESTS, noSystemErrors } from './core/autotests061';
 import { CITY_TESTS } from './systems/world/autotests';
 import { COMBAT_TESTS } from './systems/combat/autotests';
 import { PROGRESSION_TESTS } from './systems/jobs/autotests';
-Object.assign(AUTOTESTS, DRIVE_TESTS, CITY_TESTS, COMBAT_TESTS, STEPA_TESTS, ...(__PHASE__ >= 5 ? [PROGRESSION_TESTS] : []), ...(__PHASE__ >= 6 ? [POLISH_TESTS] : []));
+Object.assign(AUTOTESTS, DRIVE_TESTS, CITY_TESTS, COMBAT_TESTS, STEPA_TESTS, PATCH061_TESTS, ...(__PHASE__ >= 5 ? [PROGRESSION_TESTS] : []), ...(__PHASE__ >= 6 ? [POLISH_TESTS] : []));
+AUTOTESTS.no_system_errors = noSystemErrors; // always last
 
 const game = new Game([new Physics(), new WorldSystem(), new TimecycleSystem(), new VehicleSystem(), new TrafficSystem(), new PedSystem(), new PlayerSystem(), new CityLifeSystem(), new OutskirtsSystem(), new CameraSystem(), new CombatSystem(), new WantedSystem(), ...(__PHASE__ >= 5 ? [new JobsSystem(), new SafehouseSystem(), new MapSystem()] : []), new HudSystem(), new TutorialSystem(), ...(__PHASE__ >= 6 ? [new TickerSystem(), new AudioSystem(), new PhotoSystem()] : []), new BenchSystem()]);
 game.boot().catch(e => {

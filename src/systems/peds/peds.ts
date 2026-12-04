@@ -93,6 +93,7 @@ export class PedSystem implements System {
       if (r.t > (r.dead ? 25 : 3.2)) { ph.world.removeRigidBody(r.body); this.ragdolls.delete(i); if (r.dead) P[o + 12] = 0; else { P[o + 4] = PED.FLEE; P[o + 7] = 6; P[o + 5] = t.x; P[o + 6] = t.z; } }
     }
   }
+  private _pose = [0, 0, 0];
   update(dt: number) {
     if (!this.template) return; const P = this.sim().peds; const f = this.g.camera.position;
     for (let i = 0; i < PED_CAP; i++) {
@@ -103,7 +104,8 @@ export class PedSystem implements System {
       const rg = this.ragdolls.get(i);
       if (rg) { const t = rg.body.translation(), q = rg.body.rotation(); pv.root.position.set(t.x, Math.max(0.05, t.y - 0.8), t.z); if (rg.t < 0.6) pv.root.quaternion.set(q.x, q.y, q.z, q.w); else pv.root.quaternion.slerp(new THREE.Quaternion(), Math.min(1, dt * 6)); this.play(pv, 'fall'); }
       else {
-        pv.root.position.set(P[o], 0.18, P[o + 1]); pv.root.rotation.set(0, P[o + 2], 0);
+        const tr: any = this.g.registry.get('traffic'); const ps = tr?.prevPeds?.length === P.length ? tr.lerpPose(P, tr.prevPeds, o, this._pose) : [P[o], P[o + 1], P[o + 2]];
+        pv.root.position.set(ps[0], 0.18, ps[1]); pv.root.rotation.set(0, ps[2], 0);
         const st = P[o + 4] | 0; this.play(pv, st === PED.COWER ? 'cower' : st === PED.FLEE ? 'run' : P[o + 3] > 0.2 ? 'walk' : 'idle');
       }
       if (d < 90) pv.mixer.update(dt);

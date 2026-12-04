@@ -15,7 +15,8 @@ import { UI } from '../ui/ui';
 import { Debug } from './debug';
 import { t } from '../data/text';
 import { BootTracker, BootStep, guard, WATCHDOG, etaText } from './boot';
-import { installDevHooks, hookDevice, PerfLog, dwarn } from './devlog';
+import { installDevHooks, hookDevice, PerfLog, dwarn, DEVLOG } from './devlog';
+import { PresetSearch, summarise, estimateRefresh } from './autopreset';
 
 const nextPaint = () => new Promise<void>(r => { let done = false; const f = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(f); setTimeout(f, 40); });
 export const BOOT_LABELS: Record<string, string> = { renderer: 'Starting the graphics', physics: 'Physics', world: 'Building Everglade Bay', sky: 'Sky and weather', vehicles: 'Cars', traffic: 'Traffic', peds: 'Pedestrians', player: 'Player', citylife: 'Street life', outskirts: 'Outskirts', camera: 'Camera', combat: 'Weapons', wanted: 'Police', jobs: 'Jobs', safehouse: 'Safehouse', map: 'Map', hud: 'HUD', tutorial: 'Tutorial', ticker: 'News ticker', audio: 'Audio', photo: 'Photo mode', bench: 'Benchmark', pipeline: 'Post-processing', shaders: 'Compiling shaders' };
@@ -66,6 +67,7 @@ export class Game {
     this.bootTimer = setInterval(() => this.bootTick(), 250);
     const fb = this.params.get('fallback');
     console.log('[boot] Grand Theft Every v' + this.version + ' · ' + steps.length + ' steps · ' + navigator.userAgent.replace(/^Mozilla\/5\.0 /, ''));
+    console.log('[boot] dev logs on: ' + DEVLOG.channels.map(c => '[' + c + ']').join(' ') + ' (always on in every build; ?quiet mutes [perf])');
     if (fb) console.log('[boot] restarted on WebGL after WebGPU got stuck at "' + fb + '"');
     this.input.attach();
     this.render = new RenderManager(this, document.body);
@@ -100,7 +102,7 @@ export class Game {
     document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && this.mode === 'play' && !this.ui.open && !this.debug.testing) { this.lockPauseAt = performance.now(); this.pause(); } });
     this.checkWhatsNew();
     this.versionPoll();
-    if (this.settings.preset === 'auto' && !this.settings.autoPicked && !forcedPreset && !this.params.has('autotest') && !this.params.has('bench')) this.autoBenchmark();
+    if (this.settings.preset === 'auto' && (!this.settings.autoPicked || this.settings.autoKey !== this.autoKey()) && !forcedPreset && !this.params.has('autotest') && !this.params.has('bench')) this.autoBenchmark();
     const res = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
     const bytes = res.reduce((a, r) => a + (r.encodedBodySize || r.transferSize || 0), 0);
     console.log('[boot] ready in ' + (this.titleShownMs / 1000).toFixed(1) + ' s on ' + this.render.backend + ' · ' + res.length + ' files, ' + (bytes / 1048576).toFixed(1) + ' MB · slowest: ' + [...bt.done].sort((a, b) => b.ms - a.ms).slice(0, 3).map(r => r.id + ' ' + Math.round(r.ms) + ' ms').join(', '));
@@ -220,19 +222,40 @@ export class Game {
     const k = this.settings.preset === 'auto' ? (this.settings.autoPicked || 'medium') : this.settings.preset;
     this.render.applyPreset(k);
   }
-  /** First launch with Auto: 5 s hidden benchmark at Medium, then pick the highest preset expected to hold 58 fps. */
-  private autoBenchmark() {
-    const start = performance.now(); let frames = 0; const prev = this.render.presetKey; this.render.applyPreset('medium');
-    const off = this.events.on('frame', () => {
-      frames++;
-      if (performance.now() - start > 5000) {
-        off(); const fps = frames / ((performance.now() - start) / 1000);
-        const cost: Record<string, number> = { low: 0.6, medium: 1, high: 1.5, ultra: 2.2 };
-        let pick = 'low'; for (const k of PRESET_ORDER) if (fps / cost[k] >= 58) pick = k;
-        this.settings.autoPicked = pick; saveSettings(this.settings);
-        if (this.settings.preset === 'auto') this.render.applyPreset(pick); else this.render.applyPreset(prev);
-        console.log('[render] auto preset: ' + pick + ' (' + fps.toFixed(1) + ' fps at Medium)');
+  /** Auto preset is re-measured when the game version or the GPU adapter changes. */
+  autoKey() { return this.version + '|' + this.render.backend + '|' + this.render.adapterInfo; }
+  autoRunning = false;
+  /** Auto preset: wait for boot to settle (no long frames for 1.5 s, at least 3 s after ready), then measure each
+   * candidate preset for 2.5 s after a 1 s warm-up, stepping up from Medium. Re-detect in Settings calls this again. */
+  autoBenchmark(onDone?: (pick: string) => void) {
+    if (this.autoRunning) return; this.autoRunning = true;
+    const prev = this.render.presetKey; const t0 = performance.now();
+    const dts: number[] = []; let phase: 'settle' | 'warm' | 'measure' = 'settle'; let phaseT = performance.now(); let calm = 0;
+    let search: PresetSearch | null = null;
+    console.log('[render] auto preset: waiting for boot to settle');
+    const off = this.events.on('frame', (dt: number) => {
+      const ms = dt * 1000; const now = performance.now();
+      if (phase === 'settle') {
+        dts.push(ms); calm = ms > 50 ? 0 : calm + dt;
+        if ((now - t0 > 3000 && calm > 1.5) || now - t0 > 15000) {
+          const hz = estimateRefresh(dts.slice(-120)); search = new PresetSearch(hz);
+          console.log('[render] auto preset: settled after ' + ((now - t0) / 1000).toFixed(1) + ' s · display ~' + hz + ' Hz · target ' + Math.min(58, hz - 2) + ' fps');
+          this.render.applyPreset(search.current); phase = 'warm'; phaseT = now; dts.length = 0;
+        }
+        return;
       }
+      if (phase === 'warm') { if (now - phaseT > 1000) { phase = 'measure'; phaseT = now; dts.length = 0; } return; }
+      dts.push(ms);
+      if (now - phaseT < 2500) return;
+      const smp = summarise(dts); const next = search!.feed(smp);
+      console.log('[render] auto preset step: ' + search!.log[search!.log.length - 1]);
+      if (next) { this.render.applyPreset(next); phase = 'warm'; phaseT = now; dts.length = 0; return; }
+      off(); this.autoRunning = false;
+      const pick = search!.best || 'medium';
+      this.settings.autoPicked = pick; this.settings.autoKey = this.autoKey(); saveSettings(this.settings);
+      if (this.settings.preset === 'auto') this.render.applyPreset(pick); else this.render.applyPreset(prev);
+      console.log('[render] auto preset: ' + pick + ' (' + search!.log.join('; ') + ')');
+      onDone?.(pick);
     });
   }
   checkWhatsNew() {

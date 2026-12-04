@@ -3,7 +3,7 @@ import type { Scheme } from '../data/bindings';
 export type RendererChoice = 'auto' | 'webgpu' | 'webgl';
 export type PresetName = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
 export interface Settings {
-  renderer: RendererChoice; preset: PresetName; autoPicked?: string;
+  renderer: RendererChoice; preset: PresetName; autoPicked?: string; autoKey?: string;
   master: number; music: number; sfx: number; ambience: number;
   sensitivity: number; invertY: boolean; reducedMotion: boolean; dynamicRes: boolean;
   /** legacy (<0.6): keyboard overrides, migrated into keyBindings.kbm */

@@ -5,6 +5,7 @@ import type { System } from '../../core/registry';
 import { GROUP, groups, Physics } from '../../physics/physics';
 import { PLAYER } from '../../data/player';
 import { loadGLB } from '../../core/assets';
+import { clone as skClone } from 'three/addons/utils/SkeletonUtils.js';
 import type { VehicleSystem } from '../vehicles/vehicles';
 import type { Vehicle } from '../../entities/vehicle';
 
@@ -18,6 +19,7 @@ export class PlayerSystem implements System {
   g!: Game; phys!: Physics; vs!: VehicleSystem;
   body!: RAPIER.RigidBody; col!: RAPIER.Collider; cc!: RAPIER.KinematicCharacterController;
   position = new THREE.Vector3(); prev = new THREE.Vector3(); cur = new THREE.Vector3();
+  walkIntent = false; animSpeed = 0;
   yaw = 0; vy = 0; grounded = true; stamina = PLAYER.stamina; speedNow = 0; moving = false; sprinting = false;
   fallStartY = 0; airborne = false; aiming = false;
   state: PState = 'foot'; stateT = 0; vehicle: Vehicle | null = null; target: Vehicle | null = null;
@@ -46,7 +48,9 @@ export class PlayerSystem implements System {
   }
   async loadModel() {
     const gltf = await loadGLB('char/mannequin.glb');
-    const scene: THREE.Object3D = gltf.scene;
+    // own copy: peds and cops clone gltf.scene as their template, and the held weapon is attached to the player's hand.
+    // Sharing the scene meant every cop spawned after boot cloned the player's bat into its hand (0.6.1 "police shoot with bats").
+    const scene: THREE.Object3D = skClone(gltf.scene);
     const box = new THREE.Box3().setFromObject(scene); const h = box.max.y - box.min.y || 1.8;
     const s = PLAYER.height / h; scene.scale.setScalar(s); scene.position.y = -box.min.y * s;
     scene.traverse((o: any) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; if (o.material?.name === 'M_Main') o.material = o.material.clone(); } });
@@ -100,18 +104,23 @@ export class PlayerSystem implements System {
     this.sprinting = this.moving && inp.down('sprint') && this.stamina > 0.1 && !this.aiming;
     if (this.sprinting) this.stamina = Math.max(0, this.stamina - dt); else this.stamina = Math.min(PLAYER.stamina, this.stamina + dt * PLAYER.staminaRegen);
     const speed = !this.moving ? 0 : this.sprinting ? PLAYER.sprint : padWalk || this.aiming ? PLAYER.walk : PLAYER.run;
+    this.walkIntent = padWalk || this.aiming;
     const fx = -Math.sin(cy), fz = -Math.cos(cy), rx = Math.cos(cy), rz = -Math.sin(cy);
     let dx = (fx * my + rx * mx), dz = (fz * my + rz * mx); const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
     if (this.moving && !this.aiming) { const want = Math.atan2(dx, dz); let d = want - this.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); this.yaw += d * Math.min(1, dt * 12); }
     if (this.aiming) this.yaw = cy + Math.PI;
     if (this.grounded && inp.consume('jump')) { this.vy = Math.sqrt(2 * 9.81 * PLAYER.jumpHeight); this.grounded = false; this.play('jump', 0.1); }
-    this.vy -= 9.81 * dt; if (this.grounded && this.vy < 0) this.vy = -2;
+    // grounded: no downward push. Pushing into the floor (the old -2 m/s) made Rapier's controller report a toi=0 floor hit
+    // every few steps and zero the whole move, so the player froze for a frame every 2-4 m (0.6.1 jitter; snap-to-ground
+    // keeps the feet down on slopes and kerbs). docs/solutions/runtime-errors/character-controller-floor-push-stalls.md
+    this.vy -= 9.81 * dt; if (this.grounded && this.vy < 0) this.vy = 0;
     const des = { x: dx * speed * dt, y: this.vy * dt, z: dz * speed * dt };
     this.cc.computeColliderMovement(this.col, des, this.phys.R.QueryFilterFlags.EXCLUDE_SENSORS, groups(GROUP.PLAYER, GROUP.WORLD | GROUP.VEHICLE));
     const mv = this.cc.computedMovement(); const wasGrounded = this.grounded; this.grounded = this.cc.computedGrounded();
     const t = this.body.translation(); const nx = t.x + mv.x, ny = t.y + mv.y, nz = t.z + mv.z;
     this.body.setNextKinematicTranslation({ x: nx, y: ny, z: nz });
-    this.speedNow = Math.hypot(mv.x, mv.z) / dt;
+    if (this.g.params.has('cctrace') && this.moving && Math.hypot(mv.x, mv.z) < Math.hypot(des.x, des.z) * 0.3) { const n = this.cc.numComputedCollisions(); const out: string[] = []; for (let i = 0; i < n; i++) { const c: any = this.cc.computedCollision(i); const co = c?.collider; const tr = co?.translation(); out.push('n=' + [c?.normal1?.x, c?.normal1?.y, c?.normal1?.z].map((v: number) => (+v).toFixed(2)).join(',') + ' toi=' + (+c?.toi).toFixed(3) + ' col=' + (co ? co.shape.type + '@' + tr.x.toFixed(1) + ',' + tr.y.toFixed(2) + ',' + tr.z.toFixed(1) + ' parent=' + (co.parent()?.bodyType?.() ?? '-') + ' g' + co.collisionGroups().toString(16) : '?')); } console.log('[physics] cc stall des=' + des.x.toFixed(3) + ',' + des.y.toFixed(3) + ',' + des.z.toFixed(3) + ' mv=' + mv.x.toFixed(3) + ',' + mv.y.toFixed(3) + ',' + mv.z.toFixed(3) + ' grounded=' + this.cc.computedGrounded() + ' ' + out.join(' ; ')); }
+    this.speedNow = Math.hypot(mv.x, mv.z) / dt; this.animSpeed += (this.speedNow - this.animSpeed) * Math.min(1, dt * 5);
     // fall tracking + damage
     if (!this.grounded) { if (!this.airborne) { this.airborne = true; this.fallStartY = t.y; } this.fallStartY = Math.max(this.fallStartY, t.y); }
     if (this.grounded && this.airborne) { this.airborne = false; const fall = this.fallStartY - ny; if (fall > 1.4) this.play('land', 0.08); if (fall > PLAYER.fallDamageFrom) { const dmg = Math.round((fall - PLAYER.fallDamageFrom) * PLAYER.fallDamagePerM + 5); this.g.events.emit('playerDamaged', { amount: dmg, cause: 'fall' }); this.g.input.rumble(0.8, 200); (this.g.registry.get('camera') as any)?.shake(0.6); } }
@@ -222,7 +231,9 @@ export class PlayerSystem implements System {
     if (this.oneShotT > 0) this.oneShotT -= dt;
     if (this.state === 'foot' && this.oneShotT <= 0) {
       if (!this.grounded && this.vy < -1.5) this.play('fall');
-      else if (this.grounded) this.play(!this.moving ? (this.aiming ? 'aim' : 'idle') : this.sprinting ? 'sprint' : this.speedNow > 3 ? 'run' : 'walk');
+      // the clip follows what the player asked for, not the per-step measured speed (a one-step kerb or seam hitch used to
+      // flip run/walk every few frames, which read as jitter); only a sustained block (walking into a wall) idles
+      else if (this.grounded) this.play(!this.moving || this.animSpeed < 0.6 ? (this.aiming ? 'aim' : 'idle') : this.sprinting ? 'sprint' : this.walkIntent ? 'walk' : 'run');
     }
     this.mixer?.update(dt);
     g.focus.copy(this.position);

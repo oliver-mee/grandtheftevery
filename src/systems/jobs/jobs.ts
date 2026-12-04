@@ -24,7 +24,7 @@ export class JobsSystem implements System {
     this.g = g; this.scene = g.scene; const w: any = g.registry.get('world');
     // chop shop on the port quay
     let best: any = null, bd = 1e9; for (const n of w.city.nodes) { const d = Math.hypot(n.x - CHOP.near[0], n.z - CHOP.near[1]); if (d < bd) { bd = d; best = n; } } this.chop = [best.x + 6, best.z - 6];
-    this.chopMarker = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 0.25, 24, 1, true), w.mats.neon(0xb26bff, 3)); this.chopMarker.position.set(this.chop[0], 0.3, this.chop[1]); this.chopMarker.name = 'marker-chop'; g.scene.add(this.chopMarker);
+    this.chopMarker = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 0.25, 24, 1, true), w.mats.marker(0xb26bff, 3)); this.chopMarker.position.set(this.chop[0], 0.3, this.chop[1]); this.chopMarker.name = 'marker-chop'; g.scene.add(this.chopMarker);
     g.pauseGuards.push(() => { if (this.brief) { this.cancel('Job cancelled'); return true; } return false; });
     g.events.on('wasted', () => this.active && this.fail('Job failed: you were wasted'));
     g.events.on('busted', () => this.active && this.fail('Job failed: you were busted'));
@@ -41,7 +41,7 @@ export class JobsSystem implements System {
     if (newDay) this.done.clear();
     const w: any = this.g.registry.get('world'); this.board = makeBoard(w.city, utcDate(), 0).concat(day > 0 ? makeBoard(w.city, utcDate(), day).slice(0, 2) : []);
     for (const m of this.markers.values()) this.scene.remove(m); this.markers.clear();
-    for (const j of this.board) { if (this.done.has(j.id)) continue; const m = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.3, 24, 1, true), w.mats.neon(JOB_TYPES[j.type].color, 3)); m.position.set(j.x, 0.3, j.z); m.name = 'job-' + j.type; this.scene.add(m); this.markers.set(j.id, m); }
+    for (const j of this.board) { if (this.done.has(j.id)) continue; const m = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.3, 24, 1, true), w.mats.marker(JOB_TYPES[j.type].color, 3)); m.position.set(j.x, 0.3, j.z); m.name = 'job-' + j.type; this.scene.add(m); this.markers.set(j.id, m); }
   }
   showBrief(j: JobSpec, vars: Record<string, string>) {
     this.brief?.remove(); const b = BRIEFS[j.type]; const fill = (s: string) => s.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? k);

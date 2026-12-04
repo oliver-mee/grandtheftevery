@@ -1,12 +1,13 @@
 {
- "version": "0.6.0",
+ "version": "0.6.1",
  "phase": 5,
  "notes": [
-  "Loading shows time elapsed, time left and the step it is on, and it can no longer hang: a stuck step is named and the game restarts on WebGL by itself",
-  "Esc pauses and goes back one level in every menu; gamepad B goes back, A confirms",
-  "Three control schemes in Settings > Controls: Keyboard & touchpad (new default), Mouse & keyboard and Gamepad, each rebindable",
-  "Short controls tutorial on first play; skip with Backspace, replay from Settings > Controls",
-  "Getting into a car no longer flings it across the map; you walk round to the driver door from any side",
-  "Fix for cars going black up close, and a furnished plaza next to the spawn"
+  "Auto graphics now measures each preset after loading settles and steps up from Medium, so fast Macs land on High or Ultra (Settings > Graphics > Re-detect runs it again)",
+  "Walking and running are smooth on 90-120 Hz screens: the player no longer stalls for a frame every few metres, and pedestrians and traffic move smoothly between physics steps",
+  "The minimap is heading-up while driving and on foot, and the arrow points the way you face",
+  "The bat has no aim mode, and police always carry a pistol, SMG or rifle (no more cops shooting with bats)",
+  "The map fills its window with no scrollbar; pinch and touchpad zoom are gentle and never zoom the page",
+  "Parked cars sit on one side of narrow streets, traffic keeps clear of them, and a car never spawns on top of you or your car",
+  "Mission and shop rings are visible from inside; SSGI works on Ultra; dev logs are on in every build"
  ]
 }

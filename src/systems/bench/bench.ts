@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import type { Game } from '../../core/game';
 import type { System } from '../../core/registry';
 import { shortestPath, lanePolyline } from '../../world/roadpath';
+import { laneOffsetBetween } from '../../world/world';
 import { Autopilot } from '../vehicles/autopilot';
 import type { VehicleSystem } from '../vehicles/vehicles';
 import type { PlayerSystem } from '../player/player';
@@ -24,7 +25,7 @@ export class BenchSystem implements System {
     const g = this.g; const w: any = g.registry.get('world'); const c = w.city;
     const near = (x: number, z: number) => c.nodes.reduce((b: any, n: any) => (Math.hypot(n.x - x, n.z - z) < Math.hypot(b.x - x, b.z - z) ? n : b)).id;
     const path = shortestPath(c, near(-900, 900), near(1100, -1100));
-    const pts = lanePolyline(c, path);
+    const pts = lanePolyline(c, path, 1.9, (a: number, b: number) => laneOffsetBetween(c, (g.registry.get('world') as any).parkSide, a, b));
     g.state.world.time = 21; g.state.world.weather = 'clear';
     const vs = g.registry.get<VehicleSystem>('vehicles')!; const pl = g.registry.get<PlayerSystem>('player')!;
     const yaw = Math.atan2(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
