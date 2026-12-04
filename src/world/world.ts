@@ -50,6 +50,24 @@ function palmGeometry() {
 export interface Lamp { x: number; z: number; h: number }
 export interface Prop { kind: 'lamp' | 'hydrant' | 'bench' | 'bin'; x: number; z: number; yaw: number; mesh: THREE.InstancedMesh; idx: number; broken: boolean }
 export interface SignalHead { node: number; axis: 0 | 1; idx: number }
+/** Half width of the widest parked car plus a hair (m). */
+export const PARK_HALF_W = 1.0;
+/** Lateral clearance between traffic and the parked row (m). */
+export const PARK_GAP = 0.25;
+export const parkingSideFor = (linkId: number) => (linkId % 2 ? 1 : -1);
+/** Lane width and lateral shift for a link with parking on one side: the carriageway is the road minus the parked row and
+ * a gap, centred on what is left. Without parking: standard lanes, no shift. */
+export function laneLayout(width: number, lanesPerDir: number, side: number, laneW = 3.5) {
+  if (!side) return { laneW, shift: 0 };
+  const span = width - 2 * PARK_HALF_W - PARK_GAP; return { laneW: Math.min(laneW, span / (2 * lanesPerDir)), shift: -side * (2 * PARK_HALF_W + PARK_GAP) / 2 };
+}
+/** Lateral offset (right of travel) of the inner lane centre for driving from node `from` to node `to`, matching the
+ * traffic sim's lane layout (laneLayout + parkSide). Undefined when the nodes are not linked. */
+export function laneOffsetBetween(city: { links: { a: number; b: number; width: number; lanesAB: number }[] }, parkSide: Int8Array, from: number, to: number) {
+  const i = city.links.findIndex(l => (l.a === from && l.b === to) || (l.a === to && l.b === from)); if (i < 0) return undefined;
+  const l = city.links[i]; const ly = laneLayout(l.width, l.lanesAB, parkSide[i] || 0);
+  return 0.5 * ly.laneW + (l.a === from ? ly.shift : -ly.shift);
+}
 export interface ParkedCar { model: string; x: number; z: number; yaw: number; color: number; idx: number; taken: boolean }
 
 /** Builds Everglade Bay: roads, sidewalks, district building grammar, props, landmarks, billboards, Every HQ, water, colliders. */
@@ -372,14 +390,17 @@ export class WorldSystem implements System {
   stadium = { x: 0, z: 0 };
   // ---------- parked car filler (instanced, swapped for a real car when approached) ----------
   buildParkedCars() {
-    const r = this.rng; const { nodes, links } = this.city; const byModel: Record<string, ParkedCar[]> = {};
+    const r = this.rng; const { nodes, links } = this.city; this.parkSide = new Int8Array(links.length); const byModel: Record<string, ParkedCar[]> = {};
     for (const l of links) {
       if (l.speed !== Speed.Street || (l.flags & LinkFlag.Causeway)) continue;
       const a = nodes[l.a], b = nodes[l.b]; const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L;
       const d = districtAt((a.x + b.x) / 2, (a.z + b.z) / 2); if (d === 'port') continue;
-      for (const side of [-1, 1]) for (let s = 18; s < L - 18; s += 9 + r() * 22) {
+      // 0.6.1 narrow-street stopgap: park on one side only, flush with the kerb, and move both traffic lanes away from it
+      // (traffic reads parkSide/laneW below). Two-side parking on an 8 m street overlapped the lanes by ~0.7 m.
+      const side = parkingSideFor(l.id); this.parkSide[l.id] = side;
+      for (let s = 18; s < L - 18; s += 9 + r() * 22) {
         if (r() < 0.55) continue;
-        const off = l.width / 2 - 1.1; const x = a.x + ux * s - uz * off * side, z = a.z + uz * s + ux * off * side;
+        const off = l.width / 2 - PARK_HALF_W; const x = a.x + ux * s - uz * off * side, z = a.z + uz * s + ux * off * side;
         const pool = (d === 'strip' ? ['riptide', 'brawler', 'coastline', 'pico'] : d === 'downtown' ? ['coastline', 'mangrove', 'pico', 'cab'] : ['pico', 'coastline', 'gator', 'mangrove']);
         const model = pool[Math.floor(r() * pool.length)];
         const pc: ParkedCar = { model, x, z, yaw: Math.atan2(ux * side, uz * side), color: 0, idx: 0, taken: false };
@@ -389,6 +410,8 @@ export class WorldSystem implements System {
     this.parkedByModel = byModel;
   }
   parkedByModel: Record<string, ParkedCar[]> = {};
+  /** per link: 0 no parking, +1 / -1 the side (in the A->B frame, +1 = the A->B lanes' kerb) with parked cars */
+  parkSide = new Int8Array(0);
   // ---------- colliders: land is built from roads, junctions, blocks, beach, islands; the rest is water ----------
   buildColliders() {
     const p = this.phys; const { nodes, links } = this.city;

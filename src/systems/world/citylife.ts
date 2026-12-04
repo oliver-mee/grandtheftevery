@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { dlog } from '../../core/devlog';
 import type { Game } from '../../core/game';
 import type { System } from '../../core/registry';
 import { carInstanced } from '../traffic/traffic';
@@ -58,7 +59,19 @@ export class CityLifeSystem implements System {
   takeParked(p: any) {
     const mm = this.parkedMeshes[p.model]; if (!mm || p.taken) return null; p.taken = true;
     this.lodT = 0; // re-pack the visible instances now
-    const v = this.vs.spawn(p.model, new THREE.Vector3(p.x, 0.05, p.z), p.yaw, p.color); v.locked = this.rng() < 0.7; return v;
+    // 0.6.1: never spawn a real car into occupied space (a crashed car that slid into the filler's spot, the player, a car
+    // being entered). The filler is dropped instead; it comes back once the spot is clear and the player has left.
+    if (this.spotOccupied(p.x, p.z, p.yaw)) { p.blockedAt = this.g.state.playTime; this.droppedParked.add(p); dlog('physics', 'parked ' + p.model + ' at ' + p.x.toFixed(0) + ',' + p.z.toFixed(0) + ' not spawned: spot occupied', { key: 'parkedBlocked', every: 5000 }); return null; }
+    const v = this.vs.spawn(p.model, new THREE.Vector3(p.x, 0.05, p.z), p.yaw, p.color); v.locked = this.rng() < 0.7; (v as any).fromParked = p; return v;
+  }
+  droppedParked = new Set<any>();
+  /** True when a car-sized box at (x, z, yaw) would overlap a physical vehicle or the player. */
+  spotOccupied(x: number, z: number, yaw: number, halfL = 2.7, halfW = 1.1) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    const hit = (px: number, pz: number, r: number) => { const dx = px - x, dz = pz - z; return Math.abs(dx * fx + dz * fz) < halfL + r && Math.abs(dx * fz - dz * fx) < halfW + r; };
+    for (const v of this.vs.list) { const r = Math.max(v.model.profile.length, v.model.profile.width) / 2; if (hit(v.curPos.x, v.curPos.z, r * 0.85)) return true; }
+    const pl: any = this.g.registry.get('player'); if (pl && pl.state === 'foot' && hit(pl.cur.x, pl.cur.z, 0.35)) return true;
+    return false;
   }
   breakProp(p: any, dir: THREE.Vector3, speed: number) {
     if (p.broken) return; p.broken = true;
@@ -103,7 +116,17 @@ export class CityLifeSystem implements System {
     if (this.g.mode !== 'play') return;
     const pl: any = this.g.registry.get('player'); const f = this.g.focus;
     // parked cars become real when the player walks up
-    this.swapT -= dt; if (this.swapT <= 0 && pl?.state === 'foot') { this.swapT = 0.25; for (const id in this.parkedMeshes) for (const p of this.parkedMeshes[id].list) if (!p.taken && Math.abs(p.x - pl.cur.x) < 7 && Math.abs(p.z - pl.cur.z) < 7) this.takeParked(p); }
+    this.swapT -= dt;
+    if (this.swapT <= 0 && pl) {
+      this.swapT = 0.25;
+      // on foot: cars within 7 m become real (to break in). Driving: the fillers have no collider, so cars within 9 m of
+      // the player's car become real too and a crash hits a real car instead of passing through it (0.6.1).
+      const r = pl.state === 'foot' ? 7 : pl.vehicle ? 9 : 0; const c = pl.vehicle ? pl.vehicle.curPos : pl.cur;
+      if (r) for (const id in this.parkedMeshes) for (const p of this.parkedMeshes[id].list) if (!p.taken && Math.abs(p.x - c.x) < r && Math.abs(p.z - c.z) < r) this.takeParked(p);
+      // recycle: untouched swapped-in parked cars far from the player go back to being fillers; dropped fillers return when clear
+      for (const v of [...this.vs.list]) { const p = (v as any).fromParked; if (!p || v === pl.vehicle || v.exploded) continue; if (v.curPos.distanceTo(c) > 80 && Math.hypot(v.curPos.x - p.x, v.curPos.z - p.z) < 0.6 && v.health >= 999) { this.vs.remove(v); p.taken = false; this.lodT = 0; } }
+      for (const p of this.droppedParked) if (Math.hypot(p.x - c.x, p.z - c.z) > 80 && !this.spotOccupied(p.x, p.z, p.yaw)) { p.taken = false; this.droppedParked.delete(p); this.lodT = 0; }
+    }
     // vehicles knock over props
     for (const v of this.vs.list) { const sp = Math.abs(v.speed); if (sp < 5) continue; const f = v.forward(), hw = v.model.profile.width / 2 + 0.25, hl = v.model.profile.length / 2 + 0.25; for (const p of this.w.propsNear(v.curPos.x, v.curPos.z, 2.6)) { const dx = p.x - v.curPos.x, dz = p.z - v.curPos.z; const along = dx * f.x + dz * f.z, side = Math.abs(dx * f.z - dz * f.x); if (Math.abs(along) > hl || side > hw) continue; /* only props the car body actually reaches */ this.breakProp(p, f, sp); v.body.setLinvel({ x: v.body.linvel().x * 0.93, y: v.body.linvel().y, z: v.body.linvel().z * 0.93 }, true); v.health = Math.max(0, v.health - (p.kind === 'lamp' ? 12 : 6)); } }
     // smoke / fire / explosion
