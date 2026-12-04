@@ -1,0 +1,45 @@
+:root{--pink:#ff3ea5;--cyan:#22e6ff;--orange:#ff8a3d;--green:#3ddc84;--blue:#141a3a;--ink:#f4f1ff}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#07081a;overflow:hidden;font-family:"Avenir Next","Segoe UI",Inter,system-ui,sans-serif;color:var(--ink);user-select:none}
+#game-canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#ui{position:fixed;inset:0;pointer-events:none}#ui>*{pointer-events:auto}
+.screen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 70%,rgba(255,62,165,.18),rgba(7,8,26,.78) 70%)}
+.screen.dim{background:rgba(7,8,26,.72);backdrop-filter:blur(6px)}
+.logo{font-weight:900;font-style:italic;font-size:clamp(42px,8vw,110px);line-height:.88;text-align:center;letter-spacing:-.02em;background:linear-gradient(100deg,var(--pink),var(--orange) 45%,var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 18px rgba(255,62,165,.55)) drop-shadow(0 0 40px rgba(34,230,255,.25));text-transform:uppercase}
+.logo span{display:block;font-size:1.25em;letter-spacing:.06em}
+.sub{margin-top:10px;font-size:14px;letter-spacing:.5em;text-transform:uppercase;color:var(--cyan);text-shadow:0 0 10px var(--cyan)}
+.menu{display:flex;flex-direction:column;gap:8px;margin-top:34px;min-width:280px}
+.btn{all:unset;cursor:pointer;padding:11px 22px;border:1px solid rgba(255,255,255,.14);border-radius:10px;background:rgba(20,26,58,.65);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:14px;text-align:center;transition:.12s}
+.btn:hover,.btn:focus-visible,.btn.sel{border-color:var(--pink);box-shadow:0 0 18px rgba(255,62,165,.45);background:rgba(255,62,165,.16)}
+.btn[disabled]{opacity:.35;pointer-events:none}
+.progress{margin-top:28px;width:min(420px,70vw);height:6px;border-radius:6px;background:rgba(255,255,255,.12);overflow:hidden}
+.progress>div{height:100%;width:0;background:linear-gradient(90deg,var(--pink),var(--cyan));transition:width .2s}
+.ptext{margin-top:8px;font-size:12px;opacity:.7;letter-spacing:.2em;text-transform:uppercase}
+.version{position:absolute;right:16px;bottom:12px;font-size:12px;opacity:.6}
+.panel{background:rgba(12,14,36,.94);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:22px 26px;width:min(720px,92vw);max-height:84vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.panel h2{margin:0 0 14px;font-style:italic;font-weight:900;text-transform:uppercase;letter-spacing:.04em;background:linear-gradient(90deg,var(--pink),var(--cyan));-webkit-background-clip:text;color:transparent}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:14px}
+.row select,.row input[type=range]{min-width:180px}select{background:#141a3a;color:var(--ink);border:1px solid rgba(255,255,255,.2);border-radius:6px;padding:5px}
+.tabs{display:flex;gap:6px;margin-bottom:12px}.tabs .btn{padding:7px 12px;font-size:12px}
+.key{display:inline-block;min-width:26px;padding:2px 7px;border-radius:5px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);font-size:12px;font-weight:700;text-align:center}
+.toasts{position:absolute;top:18px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+.toast{background:rgba(12,14,36,.92);border:1px solid var(--cyan);border-radius:10px;padding:9px 16px;font-size:14px;box-shadow:0 0 20px rgba(34,230,255,.3);animation:tin .25s}
+@keyframes tin{from{opacity:0;transform:translateY(-8px)}}
+.hint{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);font-size:13px;background:rgba(7,8,26,.55);padding:7px 14px;border-radius:10px;pointer-events:none;white-space:nowrap}
+.card{position:absolute;right:24px;bottom:24px;width:340px}
+pre.credits{white-space:pre-wrap;font-size:12px;line-height:1.5;opacity:.9}
+#debug{position:absolute;left:8px;top:8px;font:12px/1.35 ui-monospace,Menlo,monospace;background:rgba(0,0,0,.65);padding:8px 10px;border-radius:8px;pointer-events:auto;min-width:240px;white-space:pre}
+#debug button{font:inherit;margin-top:6px}
+
+.binfo{margin-top:6px;font-size:12px;opacity:.75;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+.stuck{margin-top:18px;padding:14px 18px;border:1px solid var(--orange);border-radius:12px;background:rgba(40,16,8,.75);text-align:center;font-size:14px;max-width:min(520px,90vw)}
+.note{font-size:12px;opacity:.7;margin:6px 0 8px;line-height:1.45}
+.subh{margin:16px 0 4px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--cyan)}
+.btn.rb{padding:4px 10px;font-size:12px;min-width:110px;text-transform:none;letter-spacing:.02em}
+.fixed{font-size:12px;opacity:.75}
+.tut{position:absolute;left:24px;top:24px;width:330px;background:rgba(12,14,36,.9);border:1px solid var(--pink);border-radius:14px;padding:14px 16px;box-shadow:0 0 24px rgba(255,62,165,.35);pointer-events:none;animation:tin .25s}
+.tut h4{margin:0 0 6px;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--pink)}
+.tut .body{font-size:15px;line-height:1.5}.tut .foot{margin-top:8px;font-size:11px;opacity:.65}
+.tut .bar{height:3px;border-radius:3px;background:rgba(255,255,255,.12);margin-top:8px;overflow:hidden}.tut .bar>div{height:100%;background:linear-gradient(90deg,var(--pink),var(--cyan))}
+.lockhint{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font-size:14px;background:rgba(7,8,26,.7);padding:9px 16px;border-radius:10px;pointer-events:none}
+
+html,body{overscroll-behavior:none}
