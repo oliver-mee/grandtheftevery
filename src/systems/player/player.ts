@@ -31,6 +31,7 @@ export class PlayerSystem implements System {
     const cc = this.cc = this.phys.world.createCharacterController(0.02);
     cc.setMaxSlopeClimbAngle(PLAYER.slopeDeg * Math.PI / 180); cc.setMinSlopeSlideAngle(50 * Math.PI / 180);
     cc.enableAutostep(PLAYER.step, 0.2, false); cc.enableSnapToGround(PLAYER.snap); cc.setApplyImpulsesToDynamicBodies(true); cc.setSlideEnabled(true);
+    try { (cc as any).setCharacterMass?.(80); } catch {}
     this.model.name = 'player';
     g.scene.add(this.model);
     g.events.on('teleport', (p: any) => this.teleport(p.x, p.y, p.z));
@@ -82,6 +83,7 @@ export class PlayerSystem implements System {
   }
   camYaw() { const c: any = this.g.registry.get('camera'); return c ? c.yaw : this.yaw; }
   fixedUpdate(dt: number) {
+    if (this.ghosted && this.state === 'foot') this.ghost(false); // entering was interrupted (death, teleport, car gone)
     const inp = this.g.input; this.stateT += dt;
     if (this.state === 'driving' && this.vehicle) {
       const v = this.vehicle; v.input.throttle = inp.throttle(); v.input.brake = inp.brakeAmt(); v.input.steer = inp.steer; v.input.handbrake = inp.down('handbrake');
@@ -127,21 +129,59 @@ export class PlayerSystem implements System {
     }
   }
   postPhysics() { if (this.state === 'foot') { const t = this.body.translation(); this.cur.set(t.x, t.y, t.z); } }
-  findEnterable() { const v = this.vs.nearest(this.cur, PLAYER.enterRange + 1.5); if (!v) return null; return this.doorPos(v).distanceTo(this.cur) < PLAYER.enterRange ? v : null; }
+  /** Any car whose body is within reach (any side): the player then walks round to the driver door. */
+  findEnterable() {
+    let best: Vehicle | null = null, bd = 1.9;
+    for (const v of this.vs.list) {
+      if (v.exploded || Math.abs(v.curPos.x - this.cur.x) > 8 || Math.abs(v.curPos.z - this.cur.z) > 8) continue;
+      const lp = this.cur.clone().sub(v.curPos).applyQuaternion(v.curQuat.clone().invert()); const pr = v.model.profile;
+      const dx = Math.max(0, Math.abs(lp.x) - pr.width / 2), dz = Math.max(0, Math.abs(lp.z) - pr.length / 2); const d = Math.hypot(dx, dz) - (lp.x < 0 ? 0.4 : 0);
+      if (d < bd && Math.abs(lp.y) < 2.5) { bd = d; best = v; }
+    }
+    return best;
+  }
   doorPos(v: Vehicle) { return new THREE.Vector3(-(v.model.profile.width / 2 + 0.6), 0, 0.1).applyQuaternion(v.curQuat).add(v.curPos).setY(v.curPos.y); }
+  /** Walk-around path to the driver door in the car's local frame (never through the car). */
+  approach: THREE.Vector3[] = []; arrived = false;
+  planApproach(v: Vehicle) {
+    const w = v.model.profile.width / 2 + 0.6, l = v.model.profile.length / 2 + 0.7;
+    const inv = v.curQuat.clone().invert(); const lp = this.cur.clone().sub(v.curPos).applyQuaternion(inv);
+    const pts: THREE.Vector3[] = []; const endZ = lp.z >= 0 ? l : -l;
+    if (lp.x > -w + 0.2) {
+      // not on the driver side: go round the nearest end (front or back), via the far corner if we start on the passenger side
+      if (lp.x > w - 0.4 && Math.abs(lp.z) < l) pts.push(new THREE.Vector3(w, 0, endZ));
+      if (Math.abs(lp.z) < l || lp.x > -w + 0.2) pts.push(new THREE.Vector3(-w, 0, endZ));
+    }
+    pts.push(new THREE.Vector3(-w, 0, 0.1));
+    this.approach = pts; this.arrived = false;
+  }
+  /** Step along the approach path at jog speed; returns true at the door. Pure kinematic walk: the capsule ignores cars meanwhile. */
+  walkApproach(v: Vehicle, dt: number) {
+    if (this.arrived) return true;
+    const tgt = this.approach[0]; if (!tgt) { this.arrived = true; return true; }
+    const wp = tgt.clone().applyQuaternion(v.curQuat).add(v.curPos); const dx = wp.x - this.cur.x, dz = wp.z - this.cur.z; const d = Math.hypot(dx, dz);
+    const stepLen = 4.2 * dt;
+    if (d <= stepLen || this.stateT > 4) { this.cur.x = wp.x; this.cur.z = wp.z; this.approach.shift(); if (!this.approach.length || this.stateT > 4) { this.arrived = true; this.stateT = 0; return true; } }
+    else { this.cur.x += dx / d * stepLen; this.cur.z += dz / d * stepLen; this.yaw = Math.atan2(dx, dz); }
+    this.play('run', 0.1); return false;
+  }
+  ghosted = false;
+  ghost(on: boolean) { this.ghosted = on; this.col.setCollisionGroups(on ? groups(GROUP.PLAYER, GROUP.WORLD) : groups(GROUP.PLAYER, GROUP.WORLD | GROUP.VEHICLE | GROUP.PED)); }
   beginEnter(v: Vehicle) {
     if (v.driver) return;
-    this.vehicle = v; this.stateT = 0;
+    this.vehicle = v; this.stateT = 0; this.ghost(true); this.planApproach(v);
     if (v.locked) { this.state = 'breakin'; v.alarm = 20; this.g.events.emit('crime', { type: 'carBreakIn', pos: v.curPos.clone() }); }
     else { this.state = 'entering'; this.play('enter', 0.12); }
   }
   stepStates(dt: number) {
     const v = this.vehicle!;
+    if ((this.state === 'breakin' || this.state === 'entering') && !this.walkApproach(v, dt)) { this.body.setNextKinematicTranslation({ x: this.cur.x, y: this.cur.y, z: this.cur.z }); return; }
     if (this.state === 'breakin') {
       const d = this.doorPos(v); this.cur.lerp(d.setY(this.cur.y), Math.min(1, dt * 6)); this.yaw = Math.atan2(v.curPos.x - this.cur.x, v.curPos.z - this.cur.z);
       this.play('melee', 0.1);
-      if (this.stateT >= PLAYER.breakIn) { v.locked = false; this.state = 'entering'; this.stateT = 0; this.play('enter', 0.1); this.g.events.emit('vehicleStolen', { vehicle: v.id, seen: false }); }
+      if (this.stateT >= PLAYER.breakIn) { v.locked = false; this.state = 'entering'; this.stateT = 0; this.arrived = true; this.play('enter', 0.1); this.g.events.emit('vehicleStolen', { vehicle: v.id, seen: false }); }
     } else if (this.state === 'entering') {
+      if (this.cur_ !== 'enter') this.play('enter', 0.1);
       const d = this.doorPos(v); this.cur.lerp(d.setY(this.cur.y), Math.min(1, dt * 8)); this.yaw = Math.atan2(v.curPos.x - this.cur.x, v.curPos.z - this.cur.z);
       if (this.stateT >= PLAYER.enterTime) this.seat(v);
     } else if (this.state === 'exiting') {
@@ -167,7 +207,7 @@ export class PlayerSystem implements System {
     v.driver = null; v.input = { throttle: 0, brake: 0, steer: 0, handbrake: true };
     const d = this.doorPos(v);
     this.g.scene.add(this.model); this.model.position.set(0, 0, 0);
-    this.vehicle = null; this.state = 'foot'; this.col.setEnabled(true);
+    this.vehicle = null; this.state = 'foot'; this.col.setEnabled(true); this.ghost(false);
     if (!instant) { this.body.setTranslation({ x: d.x, y: v.curPos.y + 0.2, z: d.z }, true); this.cur.set(d.x, v.curPos.y + 0.2, d.z); this.prev.copy(this.cur); }
     this.yaw = Math.atan2(this.cur.x - v.curPos.x, this.cur.z - v.curPos.z);
     this.g.events.emit('exitedVehicle', v);

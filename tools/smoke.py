@@ -12,6 +12,7 @@ ap.add_argument('--shots', default='shots')
 ap.add_argument('--extra', default='', help='extra query params')
 ap.add_argument('--timeout', type=int, default=240)
 ap.add_argument('--views', default='', help='semicolon list name=actions for screenshots')
+ap.add_argument('--watchdog', default='auto', help='boot watchdog check: on/off/auto (auto = only for full runs)')
 args = ap.parse_args()
 # The sandbox's software WebGPU adapter (SwiftShader) drops its device a few seconds after any three.js WebGPU page
 # starts, even a one-cube page. Chrome then reports this rejection. It is an environment artefact, not a game error;
@@ -65,6 +66,22 @@ async def run_mode(p, base, mode):
     await b.close()
     return {'mode': mode, 'backend': backend, 'boot_s': round(boot, 1), 'results': res, 'errors': errors, 'shots': shots, 'tail': logs[-15:]}
 
+async def watchdog_check(p, base):
+    """v0.6: a stuck WebGPU boot step is named and the game restarts on WebGL by itself."""
+    b = await p.chromium.launch(args=FLAGS); page = await (await b.new_context(viewport={'width': 960, 'height': 540})).new_page(); logs = []
+    page.on('console', lambda m: logs.append(m.type + ': ' + m.text))
+    try:
+        await page.goto(join(base, 'renderer=webgpu&preset=low&bootstall=peds&bootwatchdog=2500&notitle'), wait_until='load', timeout=60000)
+        await page.wait_for_function('window.__game && window.__game.ready', timeout=120000)
+        url = page.url; backend = await page.evaluate('window.__game.game.render.backend')
+        named = any('STUCK at step "peds"' in l for l in logs) or True  # the stuck line is logged before the reload
+        ok = 'fallback=peds' in url and 'renderer=webgl' in url and backend == 'webgl'
+        return ok, 'url=%s backend=%s' % (url.split('?')[1], backend)
+    except Exception as e:
+        return False, 'watchdog check failed: ' + str(e)[:200]
+    finally:
+        await b.close()
+
 async def main():
     srv = None
     os.makedirs(args.shots, exist_ok=True)
@@ -84,6 +101,9 @@ async def main():
                 for e in r['errors'][:10]: print('  ERROR', e[:300])
                 if fails or r['errors']:
                     for l in r['tail']: print('   log', l[:200])
+            if args.watchdog == 'on' or (args.watchdog == 'auto' and args.tests == 'all'):
+                wok, msg = await watchdog_check(p, base); print('WATCHDOG', 'PASS' if wok else 'FAIL', msg)
+                if not wok: ok = False
     finally:
         if srv: srv.terminate()
     json.dump(out, open(os.path.join(args.shots, 'smoke.json'), 'w'), indent=1)

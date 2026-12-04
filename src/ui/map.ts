@@ -20,13 +20,14 @@ export class MapSystem implements System {
     g.debug.action('map.open', () => { this.open(); return 'ok'; });
   }
   setTarget(t: [number, number] | null) { this.target = t; }
-  open(tab = 'map') {
-    if (this.el) return; const g = this.g; if (g.mode === 'play') { g.mode = 'pause'; try { document.exitPointerLock?.(); } catch {} } this.tab = tab;
+  fromPause = false;
+  open(tab = 'map', fromPause = false) {
+    if (this.el) return; const g = this.g; this.fromPause = fromPause; if (g.mode === 'play') { g.mode = 'pause'; try { document.exitPointerLock?.(); } catch {} } this.tab = tab;
     const body = h('div', { style: 'display:flex;flex-direction:column;height:100%' }); const tabs = h('div', { class: 'tabs' }); const content = h('div', { style: 'flex:1;min-height:0;overflow:auto' });
     const pages: Record<string, () => HTMLElement> = {
       map: () => this.mapCanvas(),
       save: () => { const d = h('div', { class: 'menu', style: 'margin:0;max-width:320px' }, h('button', { class: 'btn', onclick: () => g.saveNow() }, 'Save now'), h('button', { class: 'btn', onclick: () => g.exportSave() }, 'Save to File'), h('button', { class: 'btn', onclick: () => g.importSave() }, 'Load from File')); return d; },
-      settings: () => { const b = h('button', { class: 'btn' }, 'Open settings'); b.onclick = () => g.ui.showSettings(); return h('div', {}, b); },
+      settings: () => { const b = h('button', { class: 'btn' }, 'Open settings'); b.onclick = () => { const fp = this.fromPause; this.el?.remove(); this.el = null; g.ui.showSettings('graphics', () => this.open('settings', fp)); }; return h('div', {}, b); },
       stats: () => { const s = g.state.stats; const rows: [string, any][] = [['Play time', Math.round(g.state.playTime / 60) + ' min'], ['Cash', '$' + Math.floor(g.state.cash).toLocaleString()], ['Jobs done', s.jobsDone || 0], ['Job earnings', '$' + (s.jobEarnings || 0).toLocaleString()], ['Cars sold', s.carsSold || 0], ['Safehouse tier', g.state.safehouseTier], ['Cars in garage', g.state.ownedVehicles.length]]; for (const c of CHALLENGES) { const top = (g.state.rangeScores[c.id] || [])[0]; if (top) rows.push([c.name + ' best', top.score]); } return h('div', {}, rows.map(([k, v]) => h('div', { class: 'row' }, h('span', {}, k), h('b', {}, String(v))))); },
       daily: () => { const jobs: any = g.registry.get('jobs'); return h('div', {}, (jobs?.board || []).map((j: any) => h('div', { class: 'row' }, h('span', {}, JOB_TYPES[j.type as keyof typeof JOB_TYPES].name + (j.daily ? ' · Daily' : '')), h('span', {}, (jobs.done.has(j.id) ? 'done · ' : '') + '$' + j.pay.toLocaleString() + (g.state.stats['daily:' + j.id] ? ' · best ' + g.state.stats['daily:' + j.id] + ' s' : ''))))); },
       credits: () => h('pre', { class: 'credits' }, String(ASSETS_MD)),
@@ -35,9 +36,9 @@ export class MapSystem implements System {
     for (const [k, l] of [['map', 'Map'], ['save', 'Save & Load'], ['settings', 'Settings'], ['stats', 'Stats'], ['daily', 'Daily Jobs'], ['credits', 'Credits']]) tabs.append(h('button', { class: 'btn', 'data-k': k, onclick: () => render(k) }, l));
     body.append(tabs, content);
     this.el = h('div', { class: 'screen dim', id: 'mapscreen' }, h('div', { class: 'panel', style: 'width:min(1100px,96vw);height:88vh;max-height:none' }, h('div', { style: 'display:flex;justify-content:space-between;align-items:center' }, h('h2', {}, 'Everglade Bay'), h('button', { class: 'btn', onclick: () => this.close() }, 'Close')), body));
-    document.getElementById('ui')!.append(this.el); render(tab);
+    document.getElementById('ui')!.append(this.el); render(tab); g.ui.focusTop();
   }
-  close() { this.el?.remove(); this.el = null; if (this.g.mode === 'pause' && !this.g.ui.open) { this.g.mode = 'play'; try { (document.getElementById('game-canvas') as any)?.requestPointerLock?.()?.catch?.(() => {}); } catch {} } }
+  close() { this.el?.remove(); this.el = null; if (this.fromPause && this.g.mode === 'pause') { this.fromPause = false; this.g.ui.showPause(); return; } if (this.g.mode === 'pause' && !this.g.ui.open) { this.g.mode = 'play'; try { (document.getElementById('game-canvas') as any)?.requestPointerLock?.()?.catch?.(() => {}); } catch {} } }
   mapCanvas() {
     const g = this.g; const cv = h('canvas', { width: 1040, height: 640, style: 'width:100%;border-radius:12px;cursor:crosshair;background:#0d2a3d' }) as HTMLCanvasElement;
     const pl: any = g.registry.get('player'); this.view.x = pl.cur.x; this.view.z = pl.cur.z;

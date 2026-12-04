@@ -1,12 +1,12 @@
 {
- "version": "0.5.0",
+ "version": "0.6.0",
  "phase": 5,
  "notes": [
-  "Side jobs from the daily board: theft orders, street races, robberies, getaways and hits, each with a Cora brief",
-  "Full-screen map (M) with waypoints and a GPS route on the minimap, plus Stats and Daily Jobs tabs",
-  "Your safehouse on the canals: three tiers, a garage, a car catalogue and live customisation on a turntable",
-  "Basement shooting range with challenges, medals, top-10 scores and a share-score PNG",
-  "Challenge links: send a friend your range score and they load straight into it",
-  "Chop shop on the port pays for stolen cars"
+  "Loading shows time elapsed, time left and the step it is on, and it can no longer hang: a stuck step is named and the game restarts on WebGL by itself",
+  "Esc pauses and goes back one level in every menu; gamepad B goes back, A confirms",
+  "Three control schemes in Settings > Controls: Keyboard & touchpad (new default), Mouse & keyboard and Gamepad, each rebindable",
+  "Short controls tutorial on first play; skip with Backspace, replay from Settings > Controls",
+  "Getting into a car no longer flings it across the map; you walk round to the driver door from any side",
+  "Fix for cars going black up close, and a furnished plaza next to the spawn"
  ]
 }

@@ -2,6 +2,22 @@
 
 This repository is the source of record from v0.5.0 on.
 
+## Current state (resume here)
+- Released line: v0.6.0 = Step A (Oliver's v0.5 playtest fixes). Next: Phase 6 per PRD §7 (audio/radio incl. Every FM, Spiral ticker, photo mode, perf pass on all presets, UI polish, credits, bug bash; boats only if everything else passes), shipping as further minors, ending at v1.0.0.
+- Source of record: GitHub repo (import PR + one release branch per minor, see CONTRIBUTING). Phase 6 sources already in the tree (audio, photo, ticker, MRT post effects) stay gated by version.json "phase" (5 now) except the renderer effects, which are live per preset.
+
+## v0.6.0: Step A (playtest fixes)
+| System | Works | Known bugs | How to test |
+|---|---|---|---|
+| boot progress + watchdog | per-step bar, elapsed + ETA + step name, [boot] logs, watchdog names a stuck step and restarts on WebGL, Auto remembers | WebGPU hang root cause unconfirmed (precompile stall is the likely one, now never blocks) | autotest boot_progress; smoke WATCHDOG check; ?bootstall=<step>&bootwatchdog=2500 |
+| Esc / back navigation | Esc pause/resume, one level back everywhere, gamepad A/B/D-pad, pointer-lock first Esc | none known | autotest esc_navigation |
+| control schemes | Keyboard & touchpad (default), Mouse & keyboard, Gamepad; auto-detect; per-scheme rebinding; prompts follow scheme | wheel detection is heuristic (pick the scheme in Settings if wrong); real pad untested | autotest control_schemes, controls; unit tests input.test.ts |
+| controls tutorial | 10 context-triggered steps, skip, replay | none known | autotest tutorial_flow; Settings > Controls > Replay |
+| car entry | walk-around path, any side, no launch | none known | autotest enter_ten_cars |
+| car close-up rendering | HDR sanitise + roughness floor | black-up-close fix unconfirmed on a real Mac | autotest car_closeup_not_black |
+| plaza by spawn | offices, fountain, trees, kiosks, bandstand | none known | fly to (257, -130) |
+| dev logs | [boot] [perf] [shader] [fx] [gpu] [physics] [asset] [error] [input] | none known | open the console; ?quiet mutes [perf] |
+
 ## Phase 1: foundations
 | System | Works | Known bugs | How to test |
 |---|---|---|---|

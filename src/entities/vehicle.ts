@@ -23,13 +23,15 @@ export class Vehicle {
   fireT = 0; exploded = false; siren = false; detached = new Set<string>(); lean = 0; lastHit = 0;
   get isBike() { return !!this.model.profile.bike; }
   /** per-vehicle copy so garage upgrades can change it */
-  handling: any; owned = false; mods: any = null;
+  handling: any; owned = false; mods: any = null; spawnT = 0; simT = 0; lastVel = { x: 0, y: 0, z: 0 }; teleported = false;
   constructor(public phys: Physics, public model: ModelInfo, pos: THREE.Vector3, yaw: number, paint?: number) {
     const R = phys.R, h = model.handling, p = model.profile;
     this.handling = { ...model.handling };
     this.paint = paint ?? model.paints[0];
     this.vis = buildCar(p, this.paint, model.extras || []);
-    const rb = R.RigidBodyDesc.dynamic().setTranslation(pos.x, pos.y + 0.6, pos.z).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }).setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(0.6).setCanSleep(true);
+    // spawn with the wheels just touching the ground (callers pass ground level 0..0.3): no drop, no landing damage
+    const ground = pos.y <= 0.35 ? 0 : pos.y - 0.3; this.spawnT = performance.now();
+    const rb = R.RigidBodyDesc.dynamic().setTranslation(pos.x, ground + 0.27 - p.rideH, pos.z).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }).setCcdEnabled(true).setLinearDamping(0.05).setAngularDamping(0.6).setCanSleep(true);
     this.body = phys.world.createRigidBody(rb);
     const cd = R.ColliderDesc.cuboid(p.width / 2 - 0.04, 0.38, p.length / 2 - 0.02).setTranslation(0, 0.72, 0)
       .setMassProperties(h.mass, { x: 0, y: 0.35, z: 0.05 }, { x: h.mass * 0.9, y: h.mass * 1.1, z: h.mass * 0.35 }, { x: 0, y: 0, z: 0, w: 1 })
@@ -53,6 +55,7 @@ export class Vehicle {
   forward(out = new THREE.Vector3()) { return out.set(0, 0, 1).applyQuaternion(this.curQuat); }
   /** Apply driver input + arcade assists, then let Rapier integrate. */
   fixedUpdate(dt: number) {
+    this.simT += dt;
     const h = this.handling, c = this.ctrl, inp = this.input;
     const lv = this.body.linvel(); const rot = this.body.rotation();
     _q.set(rot.x, rot.y, rot.z, rot.w);
@@ -112,7 +115,7 @@ export class Vehicle {
   /** Flip/stuck reset: put the car back on its wheels where it is. */
   reset() {
     const t = this.body.translation(); const yaw = Math.atan2(this.forward().x, this.forward().z);
-    this.body.setTranslation({ x: t.x, y: t.y + 1.2, z: t.z }, true);
+    this.body.setTranslation({ x: t.x, y: t.y + 1.2, z: t.z }, true); this.teleported = true;
     this.body.setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true); this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.flippedT = 0;
@@ -141,6 +144,7 @@ export class Vehicle {
   /** Apply crash damage from a contact force. Returns the damage dealt. */
   damage(force: number) {
     if (this.exploded) return 0;
+    if (this.simT < 1.2) { const lv = this.body.linvel(); if (Math.hypot(lv.x, lv.y, lv.z) < 4) return 0; } // settling bumps right after spawn
     // contact force -> damage, capped per impact so one crash never wrecks a healthy car outright
     const dmg = Math.min(320, Math.max(0, force - this.handling.mass * 12) * DAMAGE.impactScale * 0.15 / Math.max(0.6, this.handling.mass / 1500));
     if (dmg < 1) return 0;

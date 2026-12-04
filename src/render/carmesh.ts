@@ -11,7 +11,7 @@ function extrudeProfile(pts: [number, number][], width: number, bevel: number) {
 const tyreGeo = new THREE.CylinderGeometry(1, 1, 1, 20, 1).rotateZ(Math.PI / 2);
 const rimGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.04, 10, 1).rotateZ(Math.PI / 2);
 const sharedMats = {
-  glass: new THREE.MeshPhysicalNodeMaterial({ color: 0x0b1018, roughness: 0.05, metalness: 0.3, clearcoat: 1 } as any),
+  glass: new THREE.MeshPhysicalNodeMaterial({ color: 0x0b1018, roughness: 0.14, metalness: 0.3, clearcoat: 1, clearcoatRoughness: 0.12 } as any),
   tyre: new THREE.MeshStandardNodeMaterial({ color: 0x111114, roughness: 0.9 }),
   rim: new THREE.MeshStandardNodeMaterial({ color: 0xc8ccd2, roughness: 0.25, metalness: 0.9 }),
   trim: new THREE.MeshStandardNodeMaterial({ color: 0x15161a, roughness: 0.6 }),
@@ -22,7 +22,7 @@ export interface CarVisual { siren: any; root: THREE.Group; body: THREE.Group; e
 /** Procedural original car body: profile extrusions + glass cabin + wheels + lights + simple interior. */
 export function buildCar(p: Profile, paintHex: number, extras: string[] = []): CarVisual {
   const root = new THREE.Group(); const body = new THREE.Group(); root.add(body);
-  const paint = new THREE.MeshPhysicalNodeMaterial({ color: paintHex, roughness: 0.32, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.08 } as any);
+  const paint = new THREE.MeshPhysicalNodeMaterial({ color: paintHex, roughness: 0.32, metalness: 0.55, clearcoat: 1, clearcoatRoughness: 0.12 } as any); // roughness floor: a near-mirror lobe under a close light overflows half-float (Inf -> black)
   const lower = new THREE.Mesh(extrudeProfile(p.body, p.bike ? 0.34 : p.width, p.bike ? 0.04 : 0.06), paint); lower.castShadow = true; lower.receiveShadow = true;
   const cabinW = p.bike ? 0.3 : p.width * 0.84;
   const cabin = new THREE.Mesh(extrudeProfile(p.cabin, cabinW, 0.05), sharedMats.glass); cabin.castShadow = true;

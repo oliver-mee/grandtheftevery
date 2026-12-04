@@ -29,3 +29,17 @@
 pre.credits{white-space:pre-wrap;font-size:12px;line-height:1.5;opacity:.9}
 #debug{position:absolute;left:8px;top:8px;font:12px/1.35 ui-monospace,Menlo,monospace;background:rgba(0,0,0,.65);padding:8px 10px;border-radius:8px;pointer-events:auto;min-width:240px;white-space:pre}
 #debug button{font:inherit;margin-top:6px}
+
+.binfo{margin-top:6px;font-size:12px;opacity:.75;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+.stuck{margin-top:18px;padding:14px 18px;border:1px solid var(--orange);border-radius:12px;background:rgba(40,16,8,.75);text-align:center;font-size:14px;max-width:min(520px,90vw)}
+.note{font-size:12px;opacity:.7;margin:6px 0 8px;line-height:1.45}
+.subh{margin:16px 0 4px;font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--cyan)}
+.btn.rb{padding:4px 10px;font-size:12px;min-width:110px;text-transform:none;letter-spacing:.02em}
+.fixed{font-size:12px;opacity:.75}
+.tut{position:absolute;left:24px;top:24px;width:330px;background:rgba(12,14,36,.9);border:1px solid var(--pink);border-radius:14px;padding:14px 16px;box-shadow:0 0 24px rgba(255,62,165,.35);pointer-events:none;animation:tin .25s}
+.tut h4{margin:0 0 6px;font-size:12px;letter-spacing:.18em;text-transform:uppercase;color:var(--pink)}
+.tut .body{font-size:15px;line-height:1.5}.tut .foot{margin-top:8px;font-size:11px;opacity:.65}
+.tut .bar{height:3px;border-radius:3px;background:rgba(255,255,255,.12);margin-top:8px;overflow:hidden}.tut .bar>div{height:100%;background:linear-gradient(90deg,var(--pink),var(--cyan))}
+.lockhint{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);font-size:14px;background:rgba(7,8,26,.7);padding:9px 16px;border-radius:10px;pointer-events:none}
+
+html,body{overscroll-behavior:none}

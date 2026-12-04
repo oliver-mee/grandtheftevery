@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { dlog } from '../core/devlog';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { generateCity, CityData, Lot } from './citygen';
 import { WORLD_SEED, COAST_X, CORE_HALF, CITY_NAME, LANE_W, Speed, LinkFlag, districtAt } from '../data/city';
@@ -70,7 +71,7 @@ export class WorldSystem implements System {
     g.state.world.seed = seed;
     this.mats = makeMaterials(g.uNight);
     this.root.name = 'world-static'; g.scene.add(this.root);
-    this.buildWaterAndBeach(); this.buildRoads(); this.buildBlocks(); this.buildBuildings(); this.buildPort(); this.buildProps(); this.buildSignals();
+    this.buildWaterAndBeach(); this.buildRoads(); this.buildBlocks(); this.addPlazaLots(); this.buildBuildings(); this.buildPort(); this.buildProps(); this.buildPlazaFurniture(); this.buildSignals();
     this.buildBillboards(); this.buildLandmarks(); this.buildParkedCars();
     this.buildColliders();
     this.bvh.build(this.colliderBoxes.filter(b => b.h > 2));
@@ -243,6 +244,70 @@ export class WorldSystem implements System {
     this.root.add(palmsT.build(this.mats.plain, pg.trunk, true, 'palm-trunks'), palmsF.build(this.mats.leaf, pg.fronds, true, 'palm-fronds'));
     lampKeys.forEach(([x, z, yaw], i) => this.addProp({ kind: 'lamp', x, z, yaw, mesh: poleMesh, idx: i, broken: false, head: headMesh } as any));
     hydKeys.forEach(([x, z], i) => this.addProp({ kind: 'hydrant', x, z, yaw: 0, mesh: hydMesh, idx: i, broken: false }));
+  }
+  // ---------- plazas (v0.6: the big empty square by the spawn) ----------
+  /** Plaza blocks get a frame of mid-rise offices on their north and east edges (placements on the same lot grammar),
+   * leaving a civic square in the middle that buildPlazaFurniture fills. Seeded, so every client gets the same city. */
+  addPlazaLots() {
+    const r = mulberry32(0x91a2a); const lots = this.city.lots;
+    for (const b of this.city.blocks) {
+      if (b.kind !== 'plaza') continue; const W = b.x1 - b.x0, D = b.z1 - b.z0; if (W < 90 || D < 90) continue;
+      const depth = 30, inset = 3;
+      for (let x = b.x0; x < b.x1 - 20; ) { const w = Math.min(range(r, 34, 48), b.x1 - x); if (w < 20) break; lots.push({ x: x + w / 2, z: b.z0 + inset + depth / 2, w: w - inset * 2, d: depth, h: range(r, 22, 64), district: b.district, kind: 'office', tint: Math.floor(r() * 8), yaw: 0 }); x += w; }
+      for (let z = b.z0 + depth + inset * 2; z < b.z1 - 20; ) { const d = Math.min(range(r, 34, 48), b.z1 - z); if (d < 20) break; lots.push({ x: b.x1 - inset - depth / 2, z: z + d / 2, w: depth, d: d - inset * 2, h: range(r, 18, 52), district: b.district, kind: 'office', tint: Math.floor(r() * 8), yaw: 0 }); z += d; }
+      (b as any).square = { x0: b.x0 + 4, z0: b.z0 + depth + inset * 2 + 2, x1: b.x1 - depth - inset * 2 - 2, z1: b.z1 - 4 };
+    }
+  }
+  /** Civic square furniture as instanced batches (one draw call per material): paving, fountain, planters with palms,
+   * kiosks with awnings, benches, lamps and bins. Colliders for everything you can walk or drive into. */
+  buildPlazaFurniture() {
+    const r = mulberry32(0x5a11e); const canopy = new Batch(), table = new Batch(), umbrella = new Batch(); const pave = new Batch(), stone = new Batch(), grass = new Batch(), water = new Batch(), kiosk = new Batch(), awn = new Batch(), bench = new Batch(), bin = new Batch(), poles = new Batch(), heads = new Batch(), trunks = new Batch(), fronds = new Batch();
+    const col = (x: number, y: number, z: number, w: number, h: number, d: number) => this.colliderBoxes.push({ x, y, z, w, h, d });
+    const palm = (x: number, z: number, y = 0.18) => { const h = range(r, 6, 10); trunks.add(x, y, z, 1, h, 1, 0x8b6b4a, r() * 6); fronds.add(x, y + h - 1, z, 5.5, 1, 5.5, 0xffffff, r() * 6); col(x, y + h / 2, z, 0.5, h, 0.5); };
+    const lamp = (x: number, z: number, yaw: number) => { poles.add(x, 0.18, z, 0.16, 6.5, 0.16, 0x3a3f47); heads.add(x + Math.sin(yaw) * 0.9, 6.5, z + Math.cos(yaw) * 0.9, 0.5, 0.18, 1.4, 0xffffff, yaw); this.lamps.push({ x: x + Math.sin(yaw) * 0.9, z: z + Math.cos(yaw) * 0.9, h: 6.4 }); col(x, 3.4, z, 0.3, 6.5, 0.3); };
+    let squares = 0;
+    for (const b of this.city.blocks) {
+      const q = (b as any).square; if (!q) continue; squares++;
+      const cx = (q.x0 + q.x1) / 2, cz = (q.z0 + q.z1) / 2, W = q.x1 - q.x0, D = q.z1 - q.z0;
+      // paving: a cross of light stone paths and a ring round the fountain
+      pave.add(cx, 0.19, cz, W, 0.02, 6, 0xece3d3); pave.add(cx, 0.19, cz, 6, 0.02, D, 0xece3d3);
+      for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; pave.add(cx + Math.cos(a) * 15, 0.195, cz + Math.sin(a) * 15, 7, 0.02, 4, 0xe2d6c2, -a); }
+      // fountain: basin, rim, column, water, plus a low collider
+      stone.add(cx, 0.18, cz, 20, 0.8, 20, 0xd8cdbb, Math.PI / 8); water.add(cx, 0.8, cz, 18, 0.14, 18, 0x39c8e8, Math.PI / 8); stone.add(cx, 0.18, cz, 2.2, 5.2, 2.2, 0xcfc3ae); stone.add(cx, 5.2, cz, 6, 0.6, 6, 0xcfc3ae, Math.PI / 4); water.add(cx, 5.8, cz, 5, 1.6, 5, 0x7fe3ff); col(cx, 0.6, cz, 20, 0.8, 20); col(cx, 2.3, cz, 1.6, 4.2, 1.6);
+      for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2 + Math.PI / 8; bench.add(cx + Math.cos(a) * 13.5, 0.18, cz + Math.sin(a) * 11, 1.8, 0.45, 0.55, 0x6d4c33, Math.PI / 2 - a); }
+      // planters (grass beds with palms) in the quadrants, sized so paving stays between them, plus shade trees
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        const pw = Math.min(26, Math.max(10, W / 2 - 24)), pd = Math.min(26, Math.max(10, D / 2 - 24)); const px = cx + sx * (W / 4 + 2), pz = cz + sz * (D / 4 + 2);
+        stone.add(px, 0.18, pz, pw + 0.8, 0.55, pd + 0.8, 0xbfb3a0); grass.add(px, 0.2, pz, pw, 0.56, pd, 0x5f9a52); col(px, 0.45, pz, pw + 0.8, 0.55, pd + 0.8);
+        for (let i = 0; i < 4; i++) palm(px + range(r, -pw / 2 + 2, pw / 2 - 2), pz + range(r, -pd / 2 + 2, pd / 2 - 2), 0.74);
+        for (let i = 0; i < 3; i++) { const tx = px + range(r, -pw / 2 + 3, pw / 2 - 3), tz = pz + range(r, -pd / 2 + 3, pd / 2 - 3), th = range(r, 3.5, 5); trunks.add(tx, 0.74, tz, 1.4, th, 1.4, 0x6b4f36, 0); canopy.add(tx, 0.74 + th + 1.6, tz, range(r, 5, 7), range(r, 4, 5.5), range(r, 5, 7), [0x4f8f46, 0x5ea24f, 0x3f7f3c][i % 3], r() * 6); col(tx, 0.74 + th / 2, tz, 0.6, th, 0.6); }
+        for (const e of [-1, 1]) bench.add(px + e * (pw / 2 + 1.6), 0.18, pz, 0.55, 0.45, 1.8, 0x6d4c33, 0);
+        for (const e of [-1, 1]) bench.add(px, 0.18, pz + e * (pd / 2 + 1.6), 1.8, 0.45, 0.55, 0x6d4c33, 0);
+      }
+      // tree-lined paths: square tree pits every 12 m on both sides of both axes (skipping the fountain and bandstand)
+      for (const axis of [0, 1]) { const len = axis === 0 ? W : D; for (let t = -len / 2 + 8; t <= len / 2 - 8; t += 12) { if (Math.abs(t) < 17) continue; for (const side of [-1, 1]) {
+        const tx = axis === 0 ? cx + t : cx + side * 6.5, tz = axis === 0 ? cz + side * 6.5 : cz + t; if (Math.hypot(tx - (cx + W / 4 + 2), tz - cz) < 8) continue;
+        stone.add(tx, 0.18, tz, 2.6, 0.32, 2.6, 0xbfb3a0); grass.add(tx, 0.2, tz, 2.2, 0.33, 2.2, 0x4d7a3f); const th = range(r, 3.2, 4.4); trunks.add(tx, 0.5, tz, 1.3, th, 1.3, 0x6b4f36, 0); canopy.add(tx, 0.5 + th + 1.4, tz, range(r, 4.2, 5.4), range(r, 3.6, 4.6), range(r, 4.2, 5.4), [0x4f8f46, 0x5ea24f, 0x3f7f3c][(Math.abs(Math.round(t)) + side + axis) % 3], r() * 6); col(tx, 0.5 + th / 2, tz, 0.6, th, 0.6); } } }
+      // cafe terrace: tables with umbrellas in front of the kiosks
+      for (let i = 0; i < 10; i++) { const tx = q.x0 + 12 + (i % 2) * 5, tz = q.z0 + 10 + Math.floor(i / 2) * 9; if (tz > q.z1 - 8) break; table.add(tx, 0.18, tz, 1, 0.75, 1, 0xf4efe6); stone.add(tx, 0.18, tz, 0.08, 2.4, 0.08, 0x777777); umbrella.add(tx, 2.4, tz, 3, 0.6, 3, [0xff3ea5, 0x22e6ff, 0xff8a3d][i % 3], 0); }
+      // bandstand in the south-east quadrant gap and two food trucks on the east path
+      { const bx = cx + W / 4 + 2, bz = cz; stone.add(bx, 0.18, bz, 9, 0.7, 9, 0xd8cdbb, Math.PI / 8); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; stone.add(bx + Math.cos(a) * 3.8, 0.88, bz + Math.sin(a) * 3.8, 0.25, 3.2, 0.25, 0xf4efe6); } umbrella.add(bx, 4.1, bz, 10, 1.6, 10, 0xff8a3d, Math.PI / 6); col(bx, 0.53, bz, 9, 0.7, 9); }
+      for (let k = 0; k < 2; k++) { const fx = cx + 9 + k * 8, fz = cz - D / 2 + 14; kiosk.add(fx, 0.5, fz, 2.4, 2.6, 5.6, [0xffd23f, 0x3ddc84][k]); awn.add(fx - 1.45, 2.2, fz, 0.5, 0.1, 4, 0xff3ea5); stone.add(fx, 0.18, fz, 2.2, 0.32, 5.2, 0x222222); col(fx, 1.6, fz, 2.4, 2.9, 5.6); }
+      // kiosks along the west edge: coffee, news, tacos, juice (awnings in the city palette)
+      const aw = [0xff3ea5, 0x22e6ff, 0xff8a3d, 0x3ddc84]; const kz0 = q.z0 + 12;
+      for (let i = 0; i < 4 && kz0 + i * 16 < q.z1 - 10; i++) { const kx = q.x0 + 5, kz = kz0 + i * 16; kiosk.add(kx, 0.18, kz, 4.4, 3.2, 3.4, 0xf4efe6); awn.add(kx + 2.6, 2.7, kz, 1.4, 0.12, 3.8, aw[i % 4]); col(kx, 1.8, kz, 4.4, 3.2, 3.4); bin.add(kx + 3.4, 0.18, kz + 2.4, 0.5, 0.9, 0.5, 0x2f4f3f); }
+      // lamps along the paths, bins at the corners
+      for (let t = -1; t <= 1; t += 0.5) { if (t === 0) continue; lamp(cx + t * (W / 2 - 6), cz + 4.5, 0); lamp(cx - 4.5, cz + t * (D / 2 - 6), Math.PI / 2); }
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) bin.add(cx + sx * 5, 0.18, cz + sz * 5, 0.5, 0.9, 0.5, 0x2f4f3f);
+    }
+    if (!squares) return;
+    const pg = palmGeometry(); const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 16).translate(0, 0.5, 0);
+    this.root.add(pave.build(this.mats.plain, unitBox, false, 'plaza-paving'), stone.build(this.mats.plain, unitBox, true, 'plaza-stone'), grass.build(this.mats.plain, unitBox, false, 'plaza-grass'),
+      water.build(this.mats.water ?? this.mats.plain, cyl, false, 'plaza-water'), kiosk.build(this.mats.plain, unitBox, true, 'plaza-kiosks'), awn.build(this.mats.plain, unitBox, true, 'plaza-awnings'),
+      bench.build(this.mats.plain, unitBox, true, 'plaza-benches'), bin.build(this.mats.plain, unitBox, true, 'plaza-bins'), poles.build(this.mats.metal, unitBox, true, 'plaza-lamps'), heads.build(this.mats.lampHead, unitBox, false, 'plaza-lamp-heads'),
+      trunks.build(this.mats.plain, pg.trunk, true, 'plaza-palm-trunks'), fronds.build(this.mats.leaf, pg.fronds, true, 'plaza-palm-fronds'),
+      canopy.build(this.mats.leaf, new THREE.IcosahedronGeometry(0.5, 1).translate(0, 0, 0), true, 'plaza-tree-canopies'), table.build(this.mats.plain, cyl, true, 'plaza-tables'), umbrella.build(this.mats.plain, new THREE.ConeGeometry(0.5, 1, 8).translate(0, 0.5, 0), true, 'plaza-umbrellas'));
+    dlog('boot', 'plazas: ' + squares + ' civic squares furnished');
   }
   addProp(p: Prop) { this.props.push(p); const k = Math.floor(p.x / 20) + ',' + Math.floor(p.z / 20); let a = this.propGrid.get(k); if (!a) this.propGrid.set(k, (a = [])); a.push(p); }
   propsNear(x: number, z: number, r: number) { const out: Prop[] = []; for (let gx = Math.floor((x - r) / 20); gx <= Math.floor((x + r) / 20); gx++) for (let gz = Math.floor((z - r) / 20); gz <= Math.floor((z + r) / 20); gz++) { const a = this.propGrid.get(gx + ',' + gz); if (a) for (const p of a) if (!p.broken && Math.hypot(p.x - x, p.z - z) < r) out.push(p); } return out; }

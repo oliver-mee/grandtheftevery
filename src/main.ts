@@ -20,15 +20,17 @@ import { PhotoSystem } from './systems/photo/photo';
 import { TickerSystem } from './ui/ticker';
 import { POLISH_TESTS } from './systems/photo/autotests';
 import { CameraSystem } from './systems/camera/camera';
+import { TutorialSystem } from './systems/tutorial/tutorial';
+import { STEPA_TESTS } from './systems/tutorial/autotests';
 import { BenchSystem } from './systems/bench/bench';
 import { DRIVE_TESTS } from './systems/vehicles/autotests';
 import { AUTOTESTS } from './core/autotests';
 import { CITY_TESTS } from './systems/world/autotests';
 import { COMBAT_TESTS } from './systems/combat/autotests';
 import { PROGRESSION_TESTS } from './systems/jobs/autotests';
-Object.assign(AUTOTESTS, DRIVE_TESTS, CITY_TESTS, COMBAT_TESTS, ...(__PHASE__ >= 5 ? [PROGRESSION_TESTS] : []), ...(__PHASE__ >= 6 ? [POLISH_TESTS] : []));
+Object.assign(AUTOTESTS, DRIVE_TESTS, CITY_TESTS, COMBAT_TESTS, STEPA_TESTS, ...(__PHASE__ >= 5 ? [PROGRESSION_TESTS] : []), ...(__PHASE__ >= 6 ? [POLISH_TESTS] : []));
 
-const game = new Game([new Physics(), new WorldSystem(), new TimecycleSystem(), new VehicleSystem(), new TrafficSystem(), new PedSystem(), new PlayerSystem(), new CityLifeSystem(), new OutskirtsSystem(), new CameraSystem(), new CombatSystem(), new WantedSystem(), ...(__PHASE__ >= 5 ? [new JobsSystem(), new SafehouseSystem(), new MapSystem()] : []), new HudSystem(), ...(__PHASE__ >= 6 ? [new TickerSystem(), new AudioSystem(), new PhotoSystem()] : []), new BenchSystem()]);
+const game = new Game([new Physics(), new WorldSystem(), new TimecycleSystem(), new VehicleSystem(), new TrafficSystem(), new PedSystem(), new PlayerSystem(), new CityLifeSystem(), new OutskirtsSystem(), new CameraSystem(), new CombatSystem(), new WantedSystem(), ...(__PHASE__ >= 5 ? [new JobsSystem(), new SafehouseSystem(), new MapSystem()] : []), new HudSystem(), new TutorialSystem(), ...(__PHASE__ >= 6 ? [new TickerSystem(), new AudioSystem(), new PhotoSystem()] : []), new BenchSystem()]);
 game.boot().catch(e => {
   (window as any).__bootFailed = String(e?.message || e);
   console.error('[core] boot failed', e);
