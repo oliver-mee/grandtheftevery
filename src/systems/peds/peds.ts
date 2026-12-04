@@ -12,7 +12,7 @@ const CAPS: Record<string, number> = { low: 30, medium: 60, high: 72, ultra: 90 
 const SHIRTS = [0xff4fa3, 0x3ad6ff, 0xffa53a, 0x5fe08a, 0xf4f1ea, 0x2b2b33, 0xe76f51, 0x9d4edd, 0xffd23f, 0x8aa4bc, 0x52796f, 0xc9ada7];
 interface PedView { root: THREE.Object3D; mixer: THREE.AnimationMixer; actions: Record<string, THREE.AnimationAction>; cur: string; mat: any; slot: number }
 
-/** Pedestrians: simulated in gte-sim (wander sidewalks, cross streets, flee/cower), rendered as animated mannequin clones.
+/** Pedestrians: simulated in the batch sim (traffic/sim.ts) (wander sidewalks, cross streets, flee/cower), rendered as animated mannequin clones.
  * Hit by a car: a tumbling physics body + fall animation (simplified ragdoll), then they get up. */
 export class PedSystem implements System {
   id = 'peds'; deps = ['traffic', 'world', 'physics'];

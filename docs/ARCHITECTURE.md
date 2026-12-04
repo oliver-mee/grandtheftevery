@@ -7,7 +7,7 @@
 Each gameplay feature is an isolated system registered with the core registry (init / update / dispose). A crash in one system is caught and logged without taking the game down. `?systems=a,b` boots a subset for debugging.
 
 ## Simulation
-Fixed-tick simulation (physics, traffic, peds, police) is decoupled from rendering. Traffic and pedestrians run as one batch per tick in `gte-sim` (Rust → WASM), with a TypeScript twin used as the reference and fallback.
+Fixed-tick simulation (physics, traffic, peds, police) is decoupled from rendering. Traffic and pedestrians run as one TypeScript batch call per tick over typed arrays (src/systems/traffic/sim.ts). The Rust/WASM twin was removed in 2026-12 (TypeScript was faster on real hardware).
 
 ## Data
 Tuning lives in `src/data/` tables (vehicles, weapons, heat, economy, presets, text). All player-facing names are in one text table, so renaming the city or a brand is a single change.

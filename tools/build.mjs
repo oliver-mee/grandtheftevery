@@ -9,8 +9,6 @@ fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive:
 import crypto from 'node:crypto';
 const manifest = {};
 const walk = (d, rel = '') => { if (!fs.existsSync(d)) return; for (const f of fs.readdirSync(d)) { const p = d + '/' + f, r = rel ? rel + '/' + f : f; if (fs.statSync(p).isDirectory()) walk(p, r); else { const buf = fs.readFileSync(p); const hsh = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 10); const dot = r.lastIndexOf('.'); const name = 'assets/' + r.slice(0, dot) + '.' + hsh + r.slice(dot); fs.mkdirSync(out + '/' + name.replace(/\/[^/]+$/, ''), { recursive: true }); fs.writeFileSync(out + '/' + name, buf); manifest[r] = name; } } };
-// gte-sim WASM ships as a hashed asset
-const wasmSrc = root + 'crates/gte-sim/pkg/gte_sim_bg.wasm'; if (fs.existsSync(wasmSrc)) { fs.mkdirSync(root + 'assets/dist/wasm', { recursive: true }); fs.copyFileSync(wasmSrc, root + 'assets/dist/wasm/gte_sim_bg.wasm'); }
 walk(root + 'assets/dist');
 fs.writeFileSync(out + '/manifest.json', JSON.stringify(manifest, null, 1));
 await esbuild.build({
