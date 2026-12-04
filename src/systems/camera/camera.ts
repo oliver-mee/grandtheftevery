@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { WEAPONS } from '../../data/weapons';
 import type { Game } from '../../core/game';
 import type { System } from '../../core/registry';
 import { CAM } from '../../data/camera';
@@ -35,7 +36,8 @@ export class CameraSystem implements System {
     if (this.pose) { cam.position.copy(this.pose.p); cam.lookAt(this.pose.l); g.focus.copy(this.pose.l); return; }
     const driving = p.state === 'driving' && p.vehicle;
     if (driving && inp.pressed('camera')) this.firstPerson = !this.firstPerson;
-    p.aiming = !driving && inp.down('aim');
+    // melee weapons have no aim mode (0.6.1): no aim camera, crosshair or aim pose with the bat
+    const held = WEAPONS[(g.registry.get('combat') as any)?.current]; p.aiming = !driving && inp.down('aim') && !held?.melee;
     this.mode = driving ? (this.firstPerson ? 'carFP' : 'car') : p.aiming ? 'aim' : 'foot';
     let targetFov = CAM.fov;
     if (this.mode === 'foot' || this.mode === 'aim') {

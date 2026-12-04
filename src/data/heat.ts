@@ -16,3 +16,7 @@ export const RESPRAY = { price: 500, clearsMin: 1, clearsMax: 3 };
 export const ROBBERY = { seconds: 10, min: 300, max: 1500 };
 export const DEATH = { cashLoss: 0.1, cashLossMax: 5000 };
 export const HEALTH = { max: 100, regenTo: 50, regenDelay: 6, regenRate: 5 };
+
+/** Police armed response per star level (0.6.1): cops always carry a firearm, never a melee weapon. SWAT carry rifles. */
+export const COP_WEAPON: Record<number, string> = { 1: 'pistol', 2: 'pistol', 3: 'smg', 4: 'smg', 5: 'rifle' };
+export const copWeapon = (stars: number, swat: boolean) => swat ? 'rifle' : COP_WEAPON[Math.max(1, Math.min(5, stars | 0))];

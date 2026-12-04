@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { pass, renderOutput, mrt, output, normalView, directionToColor, colorToDirection, velocity, metalness, roughness, vec2, vec4, sample } from 'three/tsl';
+import { pass, renderOutput, mrt, output, normalView, packNormalToRGB, unpackRGBToNormal, velocity, metalness, roughness, vec2, vec4, sample } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
@@ -11,6 +11,7 @@ import { PRESETS, Preset } from '../data/presets';
 import type { Game } from '../core/game';
 import { store } from '../core/storage';
 import { dlog, dwarn } from '../core/devlog';
+import { isSteadyCap, median } from './renderer-cap';
 
 /** "Apple M2 (apple · metal-3)" for WebGPU, the unmasked GL renderer string for WebGL. */
 function adapterText(r: any) {
@@ -39,7 +40,7 @@ export class RenderManager {
   pipeline: THREE.RenderPipeline | null = null;
   backend: Backend = 'webgl';
   preset!: Preset; presetKey = 'medium';
-  dynScale = 1; private ftAvg = 16.7; private resTimer = 0;
+  dynScale = 1; private ftAvg = 16.7; private resTimer = 0; private recentDt: number[] = [];
   canvasParent: HTMLElement; adapterInfo = '?';
   switching = false;
   /** post effects active in the current pipeline */
@@ -123,17 +124,17 @@ export class RenderManager {
     const fx = this.effects = [] as string[];
     const scenePass = pass(g.scene, g.camera);
     const advanced = (p.ao || p.taa || p.ssr || p.ssgi) && !g.params.has('nofx');
-    if (advanced) scenePass.setMRT(mrt({ output, normal: directionToColor(normalView), metalrough: vec2(metalness, roughness), velocity }));
+    if (advanced) scenePass.setMRT(mrt({ output, normal: packNormalToRGB(normalView), metalrough: vec2(metalness, roughness), velocity }));
     const color: any = scenePass.getTextureNode('output'); const depth: any = scenePass.getTextureNode('depth');
     // Sanitise the HDR scene colour before any post pass: a near-mirror specular highlight can exceed half-float range
     // (Inf), and Inf/NaN then spreads through AO, bloom and the TAA history as black pixels (v0.5 "cars go black up close").
     // max/min also flush NaN to a finite value on GPUs with IEEE fmax semantics (Apple, most desktop GPUs).
     let col: any = g.params.has('nosanitize') ? color : vec4(color.rgb.max(0).min(60000), color.a);
     const normalTex: any = advanced ? scenePass.getTextureNode('normal') : null;
-    const normal: any = advanced ? sample((uv: any) => colorToDirection(normalTex.sample(uv))) : null;
+    const normal: any = advanced ? sample((uv: any) => unpackRGBToNormal(normalTex.sample(uv))) : null;
     // each effect is optional: if a node fails to build on this backend we keep going without it
     const tryFx = (name: string, fn: () => void) => { try { fn(); fx.push(name); } catch (e) { dwarn('fx', name + ' disabled on ' + this.backend + ': ' + ((e as any)?.message || e)); } };
-    if (advanced && p.ssgi) tryFx('ssgi', () => { const gi: any = ssgi(color, depth, normal, g.camera); gi.resolutionScale = 0.5; col = vec4(col.rgb.add(gi.getTextureNode().rgb.mul(0.6)), col.a); });
+    if (advanced && p.ssgi) tryFx('ssgi', () => { const gi: any = ssgi(color, depth, normal, g.camera); gi.resolutionScale = 0.5; col = vec4(col.rgb.add(gi.getGINode().rgb.mul(0.6)), col.a); });
     if (advanced && p.ao) tryFx('ao', () => { const a: any = ao(depth, normal, g.camera); a.resolutionScale = 0.5; col = vec4(col.rgb.mul(a.getTextureNode().r), col.a); });
     if (advanced && p.ssr) tryFx('ssr', () => { const mr: any = scenePass.getTextureNode('metalrough'); const s: any = ssr(color, depth, normal, { metalnessNode: mr.r, roughnessNode: mr.g, camera: g.camera }); s.resolutionScale = 0.5; col = vec4(col.rgb.add(s.rgb.mul(s.a).mul(0.5)), col.a); });
     const sun: any = (g.registry.get('sky') as any)?.sun;
@@ -159,13 +160,18 @@ export class RenderManager {
     // dynamic resolution: keep ~60fps by scaling between 0.6x and 1x of the preset scale
     this.ftAvg = this.ftAvg * 0.95 + dt * 1000 * 0.05;
     this.resTimer += dt;
+    this.recentDt.push(dt * 1000); if (this.recentDt.length > 90) this.recentDt.shift();
     if (g.settings.dynamicRes && this.resTimer > 1) {
       this.resTimer = 0;
       const prev = this.dynScale;
-      if (this.ftAvg > 18.5) this.dynScale = Math.max(0.6, this.dynScale - 0.05);
+      // a flat browser cap (e.g. Chrome energy saver at 30 fps) is not GPU load: lowering resolution cannot help
+      const capped = isSteadyCap(this.recentDt);
+      if (capped) dlog('render', 'dynamic resolution holds: steady ' + (1000 / median(this.recentDt)).toFixed(0) + ' fps browser cap', { key: 'cap', every: 30000 });
+      if (this.ftAvg > 18.5 && !capped) this.dynScale = Math.max(0.6, this.dynScale - 0.05);
       else if (this.ftAvg < 15.5) this.dynScale = Math.min(1, this.dynScale + 0.05);
       if (prev !== this.dynScale) this.updatePixelRatio();
     }
   }
   info() { const i: any = this.renderer?.info?.render || {}; return { drawCalls: i.drawCalls ?? i.calls ?? 0, triangles: i.triangles ?? 0 }; }
 }
+

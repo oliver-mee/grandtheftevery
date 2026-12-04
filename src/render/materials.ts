@@ -38,6 +38,9 @@ export function makeMaterials(uNight: any) {
   const neonCache = new Map<string, THREE.MeshStandardNodeMaterial>();
   const neon = (c: number, k = 3) => { const key = c + ':' + k; let m = neonCache.get(key); if (m) return m; m = new THREE.MeshStandardNodeMaterial({ color: 0x111111, roughness: 0.4 }); const col = new THREE.Color(c); m.emissiveNode = vec3(col.r, col.g, col.b).mul(float(0.35).add(uNight.mul(k))); neonCache.set(key, m); return m; };
   const lampHead = new THREE.MeshStandardNodeMaterial({ color: 0x222222 }); lampHead.emissiveNode = vec3(1, 0.82, 0.55).mul(uNight.mul(6).add(0.05));
-  return { asphalt, sidewalk, ground, swamp, sand, marking, building, plain, metal, leaf, water, neon, lampHead, uWet, uFlash };
+  /** Mission / shop / safehouse marker rings: neon rendered on both faces so the ring stays visible from inside (0.6.1). */
+  const markerCache = new Map<string, THREE.MeshStandardNodeMaterial>();
+  const marker = (c: number, k = 3) => { const key = c + ':' + k; let mk = markerCache.get(key); if (!mk) { mk = neon(c, k).clone(); mk.side = THREE.DoubleSide; markerCache.set(key, mk); } return mk; };
+  return { asphalt, sidewalk, ground, swamp, sand, marking, building, plain, metal, leaf, water, neon, marker, lampHead, uWet, uFlash };
 }
 export type Materials = ReturnType<typeof makeMaterials>;

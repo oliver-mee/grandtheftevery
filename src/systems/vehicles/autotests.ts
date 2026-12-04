@@ -5,6 +5,7 @@ import type { VehicleSystem } from './vehicles';
 import type { PlayerSystem } from '../player/player';
 import type { CameraSystem } from '../camera/camera';
 import { shortestPath, lanePolyline } from '../../world/roadpath';
+import { laneOffsetBetween } from '../../world/world';
 import { Autopilot } from './autopilot';
 import { mulberry32 } from '../../core/rng';
 
@@ -19,7 +20,7 @@ async function cornerDrive(g: any, withTraffic: boolean) {
     // corner-to-corner drive by a brisk test driver (up to 110 km/h, slows for corners and traffic); PRD target 4.5-5.5 min
     cleanup(g); const w: any = g.registry.get('world'); const c = w.city;
     const near = (x: number, z: number) => c.nodes.reduce((b: any, n: any) => (Math.hypot(n.x - x, n.z - z) < Math.hypot(b.x - x, b.z - z) ? n : b)).id;
-    const pts = lanePolyline(c, shortestPath(c, near(-2000, -2000), near(2000, 2000)));
+    const pts = lanePolyline(c, shortestPath(c, near(-2000, -2000), near(2000, 2000)), 1.9, (a: number, b: number) => laneOffsetBetween(c, w.parkSide, a, b));
     const yaw = Math.atan2(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
     const v = sys(g).vs.spawn('coastline', new THREE.Vector3(pts[0][0], 0.3, pts[0][1]), yaw); v.locked = false;
     const ap = new Autopilot(v, pts, 110); let t = 0;
