@@ -1,0 +1,71 @@
+name: Auto-merge agent PRs
+
+# Merges pull requests opened by the Every agent's GitHub App, and nobody else,
+# once the CI workflow has passed on the PR's latest commit.
+# - Runs from main's copy of this file, never from PR code (workflow_run).
+# - Ignores PRs from forks and from any other author.
+# - Never auto-merges a PR that changes .github/ (workflows, this file):
+#   those always need a human merge.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: auto-merge-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      AGENT_LOGIN: every-media-agent[bot]
+      HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Find the PR and check who opened it
+        id: pr
+        run: |
+          set -euo pipefail
+          pr_json=$(gh pr list --state open --head "$HEAD_BRANCH" --json number,author,headRefOid,headRepositoryOwner,isCrossRepository --limit 1)
+          if [ "$(echo "$pr_json" | jq 'length')" = "0" ]; then
+            echo "No open PR for $HEAD_BRANCH, nothing to do."; exit 0
+          fi
+          number=$(echo "$pr_json" | jq -r '.[0].number')
+          author=$(echo "$pr_json" | jq -r '.[0].author.login')
+          head=$(echo "$pr_json" | jq -r '.[0].headRefOid')
+          cross=$(echo "$pr_json" | jq -r '.[0].isCrossRepository')
+          # gh reports app authors as "app/<slug>"; accept both spellings.
+          if [ "$author" != "$AGENT_LOGIN" ] && [ "$author" != "app/every-media-agent" ]; then
+            echo "PR #$number is by $author, not the agent. Skipping."; exit 0
+          fi
+          if [ "$cross" != "false" ]; then
+            echo "PR #$number comes from a fork. Skipping."; exit 0
+          fi
+          if [ "$head" != "$HEAD_SHA" ]; then
+            echo "PR #$number has new commits since this CI run. Skipping."; exit 0
+          fi
+          if gh pr diff "$number" --name-only | grep -q '^\.github/'; then
+            echo "PR #$number changes .github/, needs a human merge. Skipping."; exit 0
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+
+      - name: Mark ready and merge
+        if: steps.pr.outputs.number != ''
+        run: |
+          set -euo pipefail
+          n=${{ steps.pr.outputs.number }}
+          gh pr ready "$n" || true
+          gh pr merge "$n" --merge --match-head-commit "$HEAD_SHA" \
+            || gh pr merge "$n" --squash --match-head-commit "$HEAD_SHA"
